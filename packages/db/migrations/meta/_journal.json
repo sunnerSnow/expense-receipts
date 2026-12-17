@@ -43,6 +43,13 @@
       "when": 1797483185566,
       "tag": "0005_bright_prowler",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797496260395,
+      "tag": "0006_outstanding_shaman",
+      "breakpoints": true
     }
   ]
 }

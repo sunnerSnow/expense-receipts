@@ -32,6 +32,7 @@ export { isRecognitionStale, RECOGNITION_STALE_AFTER_MS } from "./recognition-re
 export {
   buildExportRows,
   exportFileName,
+  exportRangeFileName,
   toCsv,
   EXPORT_COLUMNS,
   type ExportBundle,
@@ -81,3 +82,14 @@ export {
   type DailySpend,
   type ReceiptForDailyLimit,
 } from "./daily-limit";
+export {
+  DATE_RANGE_MAX_DAYS,
+  dateRangeDays,
+  dateRangeSlug,
+  formatDateRange,
+  isCalendarDate,
+  monthToDateRange,
+  parseDateRange,
+  type DateRange,
+  type DateRangeResult,
+} from "./date-range";

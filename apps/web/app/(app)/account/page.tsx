@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { logout } from "../../login/actions";
 import { ChangePasswordForm } from "./ChangePasswordForm";
@@ -20,6 +21,13 @@ export default async function AccountPage() {
           </span>
         </div>
       </section>
+
+      {/* 使用者管理不放導覽列:位置要留給每天會用到的頁面(見 (app)/layout.tsx) */}
+      {user.role === "admin" ? (
+        <Link href="/users" className="btn btn-block">
+          使用者管理
+        </Link>
+      ) : null}
 
       <ChangePasswordForm />
 

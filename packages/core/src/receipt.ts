@@ -80,7 +80,7 @@ export function canTransitionStatus(from: ReceiptStatus, to: ReceiptStatus): boo
 }
 
 /**
- * 「不列入報帳」:單據與影像都留著,但不算進月統計,月結匯出也不帶走。
+ * 「不列入報帳」:單據與影像都留著,但不算進統計,匯出也不帶走。
  *
  * 用途:拍了才發現是私人消費、公司不給報的項目,或同一筆消費的第二張憑證。
  * 刻意做成與狀態機**無關**的旗標 —— 它不是流程的一關,而是「這張算不算數」,
@@ -94,7 +94,7 @@ export function canChangeReportInclusion(status: ReceiptStatus): boolean {
 }
 
 /**
- * 這張單據會不會被月結匯出帶走。
+ * 這張單據會不會被匯出帶走。
  *
  * 撈取條件的唯一出處:匯出頁的預覽與實際匯出都要問這裡,兩邊才不會對不起來。
  */

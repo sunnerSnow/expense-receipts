@@ -1,22 +1,32 @@
 import Link from "next/link";
-import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
-import { formatCents, summarizeDailySpend } from "@expense-receipts/core";
+import {
+  formatCents,
+  formatDateRange,
+  summarizeDailySpend,
+  type DateRange,
+} from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
-import { getDailyLimitCents, monthBounds } from "@/lib/daily-limit";
+import { getDailyLimitCents } from "@/lib/daily-limit";
+import {
+  currentMonthRange,
+  rangeQuery,
+  readRequestedRange,
+  todayInTaipei,
+} from "@/lib/date-range";
 import { getDb } from "@/lib/db";
 import { STATUS_CHIP, STATUS_LABELS } from "@/lib/labels";
 import { Mascot } from "../../../_components/Mascot";
+import { RangeForm } from "../../../_components/RangeForm";
 import { DayCard, type DayRow } from "./DayCard";
 import { LimitForm } from "./LimitForm";
 
-function currentMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
 /**
- * 每日明細:一個月裡每一天報了哪些單據、合計多少、有沒有超過當日上限。
+ * 每日明細:一段日期裡每一天報了哪些單據、合計多少、有沒有超過當日上限。
+ *
+ * 區間由使用者指定(一趟出差的起訖日,或只看某一天),沒指定時看這個月(ADR-0011)。
+ * 已確認的單據在這裡一樣可以勾「不列入」,只有已匯出的不能再改。
  *
  * 超過的那一天會標出來,使用者在這裡勾選哪幾張不列入報帳。上限只是提醒 ——
  * 不勾、照樣匯出也可以,決定權在使用者(規則在 core 的 `summarizeDailySpend`)。
@@ -24,12 +34,14 @@ function currentMonth(): string {
 export default async function DailyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; month?: string }>;
 }) {
   const user = await requireUser();
   const sp = await searchParams;
-  const month = sp.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : currentMonth();
-  const { start, next } = monthBounds(month);
+  const requested = readRequestedRange(sp);
+  const range: DateRange = requested.kind === "ok" ? requested.range : currentMonthRange();
+  const label = formatDateRange(range);
+  const today = todayInTaipei();
 
   const [limitCents, rows] = await Promise.all([
     getDailyLimitCents(),
@@ -37,7 +49,7 @@ export default async function DailyPage({
       .select()
       .from(receipts)
       .leftJoin(categories, eq(receipts.categoryId, categories.id))
-      .where(and(gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)))
+      .where(and(gte(receipts.invoiceDate, range.start), lte(receipts.invoiceDate, range.end)))
       .orderBy(desc(receipts.invoiceDate), asc(receipts.createdAt)),
   ]);
 
@@ -46,6 +58,8 @@ export default async function DailyPage({
     limitCents,
   );
   const overDays = days.filter((d) => d.isOver);
+  const rangeTotalCents = days.reduce((sum, d) => sum + d.totalCents, 0);
+  const rangeCount = days.reduce((sum, d) => sum + d.count, 0);
 
   const rowsByDate = new Map<string, DayRow[]>();
   for (const r of rows) {
@@ -68,13 +82,44 @@ export default async function DailyPage({
 
   return (
     <>
-      <Link href={`/receipts?month=${month}`} className="small">
-        ← 回列表
-      </Link>
-      <div className="row-between">
-        <h1>每日明細</h1>
-        <span className="muted small tnum">{month}</span>
+      <h1>每日明細</h1>
+
+      {requested.kind === "invalid" ? (
+        <p className="banner banner-warn">
+          <span>{requested.error},先顯示 {label}。</span>
+        </p>
+      ) : null}
+
+      <RangeForm action="/receipts/daily" range={range} idPrefix="d" />
+      <div className="row small">
+        <span className="muted">快速選</span>
+        <Link href={`/receipts/daily?from=${today}&to=${today}`} className="chip">
+          今天
+        </Link>
+        <Link href={`/receipts/daily?${rangeQuery(currentMonthRange())}`} className="chip">
+          這個月
+        </Link>
       </div>
+
+      <section className="card">
+        <h2 className="tnum">{label}</h2>
+        <div className="stats">
+          <div className="stat">
+            <span className="stat-label">單據</span>
+            <span className="stat-value">{rangeCount}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">列入報帳合計(台幣)</span>
+            <span className="stat-value">{formatCents(rangeTotalCents)}</span>
+          </div>
+        </div>
+        <p className="small muted">
+          合計只算列入報帳的台幣單據。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
+        </p>
+        <Link href={`/exports?${rangeQuery(range)}`} className="btn btn-sm">
+          匯出這段期間
+        </Link>
+      </section>
 
       <section className="card">
         <div className="stats">
@@ -94,7 +139,7 @@ export default async function DailyPage({
         {limitCents === null ? (
           <p className="small muted">
             {user.role === "admin"
-              ? "還沒設定上限。設定之後,超過的日子會在這裡和月結頁提醒你。"
+              ? "還沒設定上限。設定之後,超過的日子會在這裡和匯出頁提醒你。"
               : "還沒設定上限,請管理者到這一頁設定。"}
           </p>
         ) : (
@@ -112,7 +157,7 @@ export default async function DailyPage({
 
       {overDays.length > 0 ? (
         <p className="banner banner-danger" role="alert">
-          <strong>{month} 有 {overDays.length} 天超過當日上限</strong>
+          <strong>這段期間有 {overDays.length} 天超過當日上限</strong>
           <span className="row small">
             {overDays.map((d) => (
               <a key={d.date} href={`#d-${d.date}`} className="chip chip-danger tnum">
@@ -123,23 +168,10 @@ export default async function DailyPage({
         </p>
       ) : null}
 
-      <details className="card-flat">
-        <summary className="small">換一個月份</summary>
-        <form method="get" className="row stack-inset">
-          <div className="field">
-            <label htmlFor="d-month">月份</label>
-            <input id="d-month" className="input" type="month" name="month" defaultValue={month} />
-          </div>
-          <button type="submit" className="btn btn-sm">
-            查看
-          </button>
-        </form>
-      </details>
-
       {days.length === 0 ? (
         <div className="empty">
           <Mascot />
-          <p>{month} 還沒有單據。</p>
+          <p>{label} 沒有單據。</p>
         </div>
       ) : (
         days.map((d) => {

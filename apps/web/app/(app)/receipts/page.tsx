@@ -11,6 +11,7 @@ import {
 } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { findOverLimitDays, monthBounds } from "@/lib/daily-limit";
+import { monthToDateRange } from "@expense-receipts/core";
 import {
   DEDUCTIBILITY_CHIP,
   DEDUCTIBILITY_LABELS,
@@ -61,7 +62,9 @@ export default async function ReceiptsPage({
   const month = requested ?? defaultMonth;
   const autoSwitched = requested === null && month !== currentMonth();
   const { start, next } = monthBounds(month);
-  const overLimit = await findOverLimitDays(month);
+  const overLimit = await findOverLimitDays(
+    monthToDateRange(month) ?? { start, end: start },
+  );
 
   const conds = [gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)];
   if (status) conds.push(eq(receipts.status, status));

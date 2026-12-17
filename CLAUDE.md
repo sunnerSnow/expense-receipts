@@ -1,15 +1,15 @@
 # expense-receipts — AI Agent 工作規範
 
-公司報帳單據管理(自用,不商品化):拍照上傳 → 辨識(QR 優先/AI 補位)→ 分類 → 月結匯出。
+公司報帳單據管理(自用,不商品化):拍照上傳 → 辨識(QR 優先/AI 補位)→ 分類 → 依日期區間匯出。
 
 ## 架構地圖
 
 ```
 apps/web        Next.js 15 PWA:頁面 + route handlers(只做 IO 與組裝)。
-                部署在 Vercel;AI 辨識(after)與月結匯出也在這裡跑(ADR-0010)
+                部署在 Vercel;AI 辨識(after)與匯出也在這裡跑(ADR-0010)
                 lib/recognizer/ 是辨識供應商的 adapter(目前 Gemini,見 ADR-0004)
 packages/core   業務邏輯(純函式,禁止 import 任何 IO)—— QR 解析、扣抵判斷、
-                狀態機、收件規則、登入次數限制、當日上限、AI 辨識的提示詞/輸出 schema/結果驗證
+                狀態機、收件規則、登入次數限制、當日上限、日期區間、AI 辨識的提示詞/輸出 schema/結果驗證
 packages/db     Drizzle schema + migrations + seed
 packages/config zod 環境變數驗證(parseEnv)+ 路徑解析(resolveFromRepoRoot)
 packages/storage 檔案儲存(FileStore):Cloudflare R2 或本機磁碟,由環境變數決定

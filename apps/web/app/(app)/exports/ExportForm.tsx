@@ -8,13 +8,19 @@ import { requestExport, type ExportActionState } from "./actions";
  * 新的批次直接出現在下方紀錄。
  */
 export function ExportForm({
-  month,
+  from,
+  to,
+  label,
   count,
   overLimitDays,
 }: {
-  month: string;
+  /** 要匯出的區間(兩端都包含) */
+  from: string;
+  to: string;
+  /** 給人看的區間,如 `2026-11-20 ~ 2026-12-03` */
+  label: string;
   count: number;
-  /** 這個月超過當日上限的天數;大於 0 時要先勾「我知道」才能匯出 */
+  /** 這個區間超過當日上限的天數;大於 0 時要先勾「我知道」才能匯出 */
   overLimitDays: number;
 }) {
   const [state, action, pending] = useActionState(requestExport, {} as ExportActionState);
@@ -25,11 +31,12 @@ export function ExportForm({
 
   return (
     <form action={action} className="card">
-      <input type="hidden" name="period" value={month} />
+      <input type="hidden" name="from" value={from} />
+      <input type="hidden" name="to" value={to} />
       <h2>產生匯出檔</h2>
       {count > 0 ? (
         <p className="small">
-          將匯出 <strong className="tnum">{month}</strong> 的 <strong>{count}</strong> 筆已確認單據,
+          將匯出 <strong className="tnum">{label}</strong> 的 <strong>{count}</strong> 筆已確認單據,
           並把它們標記為<strong>已匯出(不可再修改或刪除)</strong>。
         </p>
       ) : null}
@@ -46,7 +53,7 @@ export function ExportForm({
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.done ? (
         <p className="ok-text">
-          已匯出 {state.done.period} 的 {state.done.count} 筆單據,檔案在下方的匯出紀錄。
+          已匯出 {state.done.label} 的 {state.done.count} 筆單據,檔案在下方的匯出紀錄。
         </p>
       ) : null}
       {count > 0 ? (
@@ -56,7 +63,7 @@ export function ExportForm({
               <span className="spinner" aria-hidden="true" /> 產生中,請不要關閉這一頁…
             </>
           ) : (
-            `產生 ${month} 匯出檔`
+            "產生匯出檔"
           )}
         </button>
       ) : null}

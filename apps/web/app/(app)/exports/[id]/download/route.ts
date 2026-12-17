@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { exportBatches } from "@expense-receipts/db";
-import { exportFileName } from "@expense-receipts/core";
+import { dateRangeSlug, exportFileName, exportRangeFileName } from "@expense-receipts/core";
 import { attachmentDisposition } from "@expense-receipts/storage";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -34,6 +34,8 @@ export async function GET(
       imageZipPath: exportBatches.imageZipPath,
       periodYear: exportBatches.periodYear,
       periodMonth: exportBatches.periodMonth,
+      periodStart: exportBatches.periodStart,
+      periodEnd: exportBatches.periodEnd,
     })
     .from(exportBatches)
     .where(eq(exportBatches.id, id))
@@ -59,12 +61,21 @@ export async function GET(
   const bytes = await store.get(filePath);
   if (bytes === null) return new Response("匯出檔已不存在", { status: 404 });
 
-  const period = `${batch.periodYear}-${String(batch.periodMonth).padStart(2, "0")}`;
+  // 自訂區間的批次用起訖日命名;改成自訂區間之前的舊批次只有年月(ADR-0011)
+  const range =
+    batch.periodStart && batch.periodEnd
+      ? { start: batch.periodStart, end: batch.periodEnd }
+      : null;
+  const period = range
+    ? dateRangeSlug(range)
+    : `${batch.periodYear}-${String(batch.periodMonth).padStart(2, "0")}`;
   return new Response(bytes as Uint8Array<ArrayBuffer>, {
     headers: {
       "content-type": which === "zip" ? "application/zip" : "text/csv; charset=utf-8",
       "content-disposition": attachmentDisposition(
-        exportFileName(batch.periodYear, batch.periodMonth, which),
+        range
+          ? exportRangeFileName(range, which)
+          : exportFileName(batch.periodYear, batch.periodMonth, which),
         `export-${period}.${which}`,
       ),
       "cache-control": "private, no-store",

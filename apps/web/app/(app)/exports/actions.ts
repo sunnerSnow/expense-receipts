@@ -1,16 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { formatDateRange, parseDateRange } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
 import { findOverLimitDays } from "@/lib/daily-limit";
 import { getDb } from "@/lib/db";
 import { generateExport } from "@/lib/generate-export";
 import { getStores } from "@/lib/storage";
 
-export type ExportActionState = { error?: string; done?: { period: string; count: number } };
+export type ExportActionState = { error?: string; done?: { label: string; count: number } };
 
 /**
- * 產生月結匯出:按下去當場做完(ADR-0010)。
+ * 產生匯出:按下去當場做完(ADR-0010)。期間是使用者自己指定的起訖日(ADR-0011)。
  *
  * 撈單據、產檔、轉狀態都在 `lib/generate-export.ts` —— 那裡用交易保護終態的寫入。
  * 這裡只做檢查輸入與把結果翻成畫面上的話。
@@ -22,20 +23,22 @@ export async function requestExport(
 ): Promise<ExportActionState> {
   const user = await requireUser();
 
-  const period = String(formData.get("period") ?? "").trim();
-  const match = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!match) return { error: "請選擇要匯出的月份" };
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (month < 1 || month > 12) return { error: "月份不正確" };
+  const parsed = parseDateRange(
+    String(formData.get("from") ?? ""),
+    String(formData.get("to") ?? ""),
+  );
+  if (!parsed.ok) return { error: parsed.error };
+  const range = parsed.range;
+  const label = formatDateRange(range);
 
   // 超過當日上限不擋匯出,但匯出是終態 —— 要使用者明講「我知道」才做。
   // 在這裡重算一次,不信任畫面:勾選框可能是在別人加了單據之前載入的
-  const overLimit = await findOverLimitDays(period);
+  const overLimit = await findOverLimitDays(range);
   if (overLimit.days.length > 0 && formData.get("ackOverLimit") !== "on") {
+    // 重新整理這一頁:畫面是在超過之前載入的話,上面根本沒有「我知道」可以勾
+    revalidatePath("/exports");
     return {
-      error: `${period} 有 ${overLimit.days.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
+      error: `${label} 有 ${overLimit.days.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
     };
   }
 
@@ -46,21 +49,22 @@ export async function requestExport(
       db: getDb(),
       uploads: stores.uploads,
       exports: stores.exports,
-      periodYear: year,
-      periodMonth: month,
+      range,
       createdBy: user.id,
     });
   } catch (err) {
-    console.error(`[匯出] ${period} 失敗:${(err as Error)?.message ?? "未知錯誤"}`);
+    console.error(`[匯出] ${label} 失敗:${(err as Error)?.message ?? "未知錯誤"}`);
     return { error: (err as Error)?.message ?? "匯出失敗,請再試一次" };
   }
 
   revalidatePath("/exports");
+  revalidatePath("/receipts");
+  revalidatePath("/receipts/daily");
   switch (outcome.kind) {
     case "done":
-      return { done: { period, count: outcome.count } };
+      return { done: { label, count: outcome.count } };
     case "empty":
-      return { error: `${period} 沒有可匯出的單據(需為已確認、列入報帳且未匯出)` };
+      return { error: `${label} 沒有可匯出的單據(需為已確認、列入報帳且未匯出)` };
     case "conflict":
       return { error: outcome.message };
   }

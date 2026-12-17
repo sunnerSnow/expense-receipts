@@ -510,8 +510,11 @@ details.card-flat {
   iOS Safari 用原生 chrome 畫 input[type=date]:自己決定高度與內距、值置中、
   並帶一個撐寬度的內部元素,結果外框比 select 高一截又橫向溢出卡片。
   關掉 appearance 之後才會吃上面 .input 的盒模型。
+  月份欄位(type=month)是同一套原生畫法,要一起處理 —— 漏掉的話它會比隔壁的
+  select 高一截,而且橫向蓋到隔壁那一格。
 */
-.input[type="date"] {
+.input[type="date"],
+.input[type="month"] {
   -webkit-appearance: none;
   appearance: none;
   /*
@@ -524,9 +527,17 @@ details.card-flat {
 }
 
 /* iOS 的日期值預設置中且帶額外 margin,靠左才跟其他欄位的文字對齊 */
-.input[type="date"]::-webkit-date-and-time-value {
+.input[type="date"]::-webkit-date-and-time-value,
+.input[type="month"]::-webkit-date-and-time-value {
   margin: 0;
   text-align: left;
+}
+
+/* 選日期區間的表單(每日明細、匯出頁共用):兩個日期並排,下面一顆整寬的按鈕 */
+.range-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
 .grid-2 {
@@ -1160,6 +1171,14 @@ a.item:hover {
 /* 停用的分類:整列降低存在感,但仍可操作 */
 .item-inactive {
   opacity: 0.6;
+}
+
+/* 分類列:更名表單與停用按鈕各佔一格,垂直置中對齊(表單預設是 block,
+   裡面的按鈕會貼著格子上緣,跟旁邊比較高的輸入框對不齊) */
+.item > form {
+  display: flex;
+  align-items: center;
+  align-self: center;
 }
 
 /* 分類列的更名表單要吃滿寬 */

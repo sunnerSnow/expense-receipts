@@ -1,47 +1,53 @@
 import Link from "next/link";
-import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { exportBatches, receipts, users } from "@expense-receipts/db";
-import { formatAmount,
-  formatCents, summarizeReceipts } from "@expense-receipts/core";
+import {
+  formatAmount,
+  formatCents,
+  formatDateRange,
+  summarizeReceipts,
+  type DateRange,
+} from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { findOverLimitDays } from "@/lib/daily-limit";
+import { currentMonthRange, rangeQuery, readRequestedRange } from "@/lib/date-range";
+import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
-
-function currentMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function monthBounds(month: string): { start: string; next: string } {
-  const [y, m] = month.split("-").map(Number);
-  const year = y ?? new Date().getFullYear();
-  const mon = m ?? 1;
-  return {
-    start: `${month}-01`,
-    next: mon === 12 ? `${year + 1}-01-01` : `${year}-${String(mon + 1).padStart(2, "0")}-01`,
-  };
-}
 
 // 匯出在 server action 裡當場做完:要讀每一張影像來打包 zip(ADR-0010)
 export const maxDuration = 300;
 
+/** 匯出紀錄上的期間:自訂區間的批次寫起訖日,更早的舊批次只有年月(ADR-0011) */
+function batchPeriodLabel(b: {
+  periodStart: string | null;
+  periodEnd: string | null;
+  periodYear: number;
+  periodMonth: number;
+}): string {
+  if (b.periodStart && b.periodEnd) {
+    return formatDateRange({ start: b.periodStart, end: b.periodEnd });
+  }
+  return `${b.periodYear}-${String(b.periodMonth).padStart(2, "0")}`;
+}
+
 export default async function ExportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; month?: string }>;
 }) {
   const sp = await searchParams;
   const db = getDb();
 
   /**
-   * 有「已確認、列入報帳、未匯出」單據的月份(條件與 core 的 isExportable 一致)。
+   * 所有「已確認、列入報帳、未匯出」的單據落在哪段日期(條件與 core 的 isExportable 一致)。
    *
-   * 報帳的節奏是事後補上個月的單據,所以預設當月常常是 0 筆 —— 使用者會以為
-   * 匯出功能壞了。列出真正可匯出的月份,並用它挑預設值。
+   * 沒指定區間時就用這一段當預設:使用者進來先看到「還有哪些沒匯出」,
+   * 再自己把區間縮到某一趟出差。預設用當月的話常常是 0 筆,會以為匯出壞了。
    */
-  const exportableMonths = await db
+  const [waiting] = await db
     .select({
-      month: sql<string>`to_char(${receipts.invoiceDate}, 'YYYY-MM')`,
+      first: sql<string | null>`min(${receipts.invoiceDate})`,
+      last: sql<string | null>`max(${receipts.invoiceDate})`,
       count: sql<number>`count(*)::int`,
     })
     .from(receipts)
@@ -52,19 +58,20 @@ export default async function ExportsPage({
         isNull(receipts.exportBatchId),
         isNotNull(receipts.invoiceDate),
       ),
-    )
-    .groupBy(sql`to_char(${receipts.invoiceDate}, 'YYYY-MM')`)
-    .orderBy(desc(sql`to_char(${receipts.invoiceDate}, 'YYYY-MM')`));
+    );
+  const waitingRange: DateRange | null =
+    waiting?.first && waiting.last ? { start: waiting.first, end: waiting.last } : null;
 
-  const requested = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : null;
-  const defaultMonth = exportableMonths.some((m) => m.month === currentMonth())
-    ? currentMonth()
-    : (exportableMonths[0]?.month ?? currentMonth());
-  const month = requested ?? defaultMonth;
-  const autoSwitched = requested === null && month !== currentMonth();
-  const { start, next } = monthBounds(month);
+  const requested = readRequestedRange(sp);
+  const range: DateRange =
+    requested.kind === "ok" ? requested.range : (waitingRange ?? currentMonthRange());
+  const label = formatDateRange(range);
+  const inRange = and(
+    gte(receipts.invoiceDate, range.start),
+    lte(receipts.invoiceDate, range.end),
+  );
 
-  // 預覽:這個月「已確認且尚未匯出」的單據 —— 就是按下匯出會被帶走的那些
+  // 預覽:這個區間「已確認且尚未匯出」的單據 —— 就是按下匯出會被帶走的那些
   const pending = await db
     .select({
       amount: receipts.amount,
@@ -78,17 +85,16 @@ export default async function ExportsPage({
         eq(receipts.status, "confirmed"),
         eq(receipts.excludedFromReport, false),
         isNull(receipts.exportBatchId),
-        gte(receipts.invoiceDate, start),
-        lt(receipts.invoiceDate, next),
+        inRange,
       ),
     );
 
   const summary = summarizeReceipts(pending);
 
   // 超過當日上限的日子:匯出前再提醒一次(已匯出就不能再改了)
-  const overLimit = await findOverLimitDays(month);
+  const overLimit = await findOverLimitDays(range);
 
-  // 這個月還沒確認的筆數:提醒使用者「先去確認,不然這批不會被匯出」
+  // 這個區間還沒確認的筆數:提醒使用者「先去確認,不然這批不會被匯出」
   const unconfirmed = await db
     .select({ id: receipts.id })
     .from(receipts)
@@ -96,8 +102,7 @@ export default async function ExportsPage({
       and(
         eq(receipts.status, "pending_review"),
         eq(receipts.excludedFromReport, false),
-        gte(receipts.invoiceDate, start),
-        lt(receipts.invoiceDate, next),
+        inRange,
       ),
     );
 
@@ -106,6 +111,8 @@ export default async function ExportsPage({
       id: exportBatches.id,
       periodYear: exportBatches.periodYear,
       periodMonth: exportBatches.periodMonth,
+      periodStart: exportBatches.periodStart,
+      periodEnd: exportBatches.periodEnd,
       receiptCount: exportBatches.receiptCount,
       currencyTotals: exportBatches.currencyTotals,
       filePath: exportBatches.filePath,
@@ -119,85 +126,77 @@ export default async function ExportsPage({
 
   return (
     <>
-      <h1>月結匯出</h1>
+      <h1>匯出</h1>
       <p className="muted small">
-        匯出會把該月<strong>已確認</strong>的單據產成 CSV 清單 + 憑證影像 zip,並把它們標記為
-        <strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。待確認與「不列入報帳」的單據不會被帶走。
+        選一段日期(例如一趟出差的第一天到最後一天),把這段期間<strong>已確認</strong>的單據產成
+        CSV 清單 + 憑證影像 zip,並標記為<strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。
+        待確認與「不列入報帳」的單據不會被帶走。
       </p>
 
-      {exportableMonths.length > 0 ? (
-        <div className="row small">
-          <span className="muted">可匯出的月份</span>
-          {exportableMonths.map((m) => (
-            <Link
-              key={m.month}
-              href={`/exports?month=${m.month}`}
-              className={m.month === month ? "chip chip-warn" : "chip"}
-            >
-              <span className="tnum">{m.month}</span>
-              <span className="muted tnum">{m.count}</span>
-            </Link>
-          ))}
-        </div>
-      ) : (
+      {waitingRange === null ? (
         <p className="banner">
           目前沒有任何「已確認且未匯出」的單據。單據要先在明細頁按「確認入帳」才會進入待匯出。
         </p>
+      ) : (
+        <p className="small muted">
+          還沒匯出的已確認單據共 <strong>{waiting?.count ?? 0}</strong> 筆,日期落在{" "}
+          <Link href={`/exports?${rangeQuery(waitingRange)}`} className="tnum">
+            {formatDateRange(waitingRange)}
+          </Link>
+          。
+        </p>
       )}
 
-      {autoSwitched ? (
-        <p className="small muted">
-          {currentMonth()} 沒有可匯出的單據,已自動切到 <strong>{month}</strong>。
+      {requested.kind === "invalid" ? (
+        <p className="banner banner-warn">
+          <span>{requested.error},先顯示 {label}。</span>
         </p>
       ) : null}
 
-      {summary.count > 0 ? (
-        <section className="card">
-          <div className="stats">
-            <div className="stat">
-              <span className="stat-label">待匯出筆數</span>
-              <span className="stat-value">{summary.count}</span>
-            </div>
-            {summary.byCurrency.map((c) => (
-              <div className="stat" key={c.currency}>
-                <span className="stat-label">
-                  {c.currency === "TWD" ? "台幣" : c.currency}({c.count} 筆)
-                </span>
-                <span className="stat-value">
-                  {formatAmount((c.totalCents / 100).toFixed(2), c.currency)}
-                </span>
+      <RangeForm action="/exports" range={range} idPrefix="e" />
+
+      <section className="card">
+        <h2 className="tnum">{label}</h2>
+        {summary.count > 0 ? (
+          <>
+            <div className="stats">
+              <div className="stat">
+                <span className="stat-label">待匯出筆數</span>
+                <span className="stat-value">{summary.count}</span>
               </div>
-            ))}
-          </div>
+              {summary.byCurrency.map((c) => (
+                <div className="stat" key={c.currency}>
+                  <span className="stat-label">
+                    {c.currency === "TWD" ? "台幣" : c.currency}({c.count} 筆)
+                  </span>
+                  <span className="stat-value">
+                    {formatAmount((c.totalCents / 100).toFixed(2), c.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
 
-          {summary.hasForeignCurrency ? (
-            <p className="small muted">
-              這批含外幣單據,清單會列原幣金額與幣別,<strong>不換算台幣</strong> ——
-              匯率由會計依實際入帳成本決定。
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
-      <details className="card-flat">
-        <summary className="small">換一個月份</summary>
-        <form method="get" className="row stack-inset">
-          <div className="field">
-            <label htmlFor="e-month">月份</label>
-            <input id="e-month" className="input" type="month" name="month" defaultValue={month} />
-          </div>
-          <button type="submit" className="btn btn-sm">
-            查看
-          </button>
-        </form>
-      </details>
+            {summary.hasForeignCurrency ? (
+              <p className="small muted">
+                這批含外幣單據,清單會列原幣金額與幣別,<strong>不換算台幣</strong> ——
+                匯率由會計依實際入帳成本決定。
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <p className="small muted">這段期間沒有可匯出的單據(需為已確認、列入報帳且未匯出)。</p>
+        )}
+        <Link href={`/receipts/daily?${rangeQuery(range)}`} className="btn btn-sm">
+          看這段的每日明細
+        </Link>
+      </section>
 
       {unconfirmed.length > 0 ? (
         <p className="banner banner-warn">
           {/* .banner 是直向的 flex:一句話要包成一個 span,不然粗體數字會自己斷成一行 */}
           <span>
-            這個月還有 <strong>{unconfirmed.length}</strong> 筆待確認的單據不會被匯出。{" "}
-            <Link href={`/receipts?month=${month}&status=pending_review`}>先去確認</Link>
+            這段期間還有 <strong>{unconfirmed.length}</strong> 筆待確認的單據不會被匯出。{" "}
+            <Link href={`/receipts/daily?${rangeQuery(range)}`}>先去確認</Link>
           </span>
         </p>
       ) : null}
@@ -205,7 +204,7 @@ export default async function ExportsPage({
       {overLimit.days.length > 0 ? (
         <p className="banner banner-danger" role="alert">
           <strong>
-            {month} 有 {overLimit.days.length} 天超過當日上限
+            這段期間有 {overLimit.days.length} 天超過當日上限
             {overLimit.limitCents !== null ? `(${formatCents(overLimit.limitCents)})` : ""}
           </strong>
           <span className="small">
@@ -215,7 +214,7 @@ export default async function ExportsPage({
             {overLimit.days.map((d) => (
               <Link
                 key={d.date}
-                href={`/receipts/daily?month=${month}#d-${d.date}`}
+                href={`/receipts/daily?${rangeQuery(range)}#d-${d.date}`}
                 className="chip chip-danger tnum"
               >
                 {d.date.slice(5).replace("-", "/")} 超出 {formatCents(d.overCents)}
@@ -225,7 +224,13 @@ export default async function ExportsPage({
         </p>
       ) : null}
 
-      <ExportForm month={month} count={summary.count} overLimitDays={overLimit.days.length} />
+      <ExportForm
+        from={range.start}
+        to={range.end}
+        label={label}
+        count={summary.count}
+        overLimitDays={overLimit.days.length}
+      />
 
       <h2>匯出紀錄</h2>
       {batches.length === 0 ? (
@@ -234,9 +239,7 @@ export default async function ExportsPage({
         <div className="list">
           {batches.map((b) => (
             <div className="item" key={b.id}>
-              <span className="item-title tnum">
-                {b.periodYear}-{String(b.periodMonth).padStart(2, "0")}
-              </span>
+              <span className="item-title tnum">{batchPeriodLabel(b)}</span>
               <span className="item-amount">
                 {Object.entries(b.currencyTotals ?? {}).map(([cur, total]) => (
                   <span key={cur} className="stack-sm">

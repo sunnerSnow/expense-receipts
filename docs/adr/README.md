@@ -28,3 +28,4 @@ ADR 把「為什麼這樣做」變成可追溯的制度。程式碼會告訴你�
 | [0008](0008-offline-capture-queue.md) | 離線拍收據:IndexedDB 佇列 + 開啟即補送,不用 Background Sync | Accepted(補送目的地由 0010 取代) |
 | [0009](0009-cloud-relay-capture.md) | 離線拍收據改送雲端中繼站:Cloudflare Worker + KV 暫存,本機開機時拉回 | Superseded by 0010 |
 | [0010](0010-cloud-hosting-vercel-neon-r2.md) | 整套搬上雲端(Vercel + Neon + Cloudflare R2),本機不用開 | Accepted |
+| [0011](0011-export-by-date-range.md) | 匯出改成自訂日期區間,不再以月份為單位 | Accepted |

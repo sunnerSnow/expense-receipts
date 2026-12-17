@@ -17,7 +17,7 @@ const huninn = Huninn({
 
 export const metadata: Metadata = {
   title: "報帳單據",
-  description: "拍照上傳、辨識、分類、月結匯出的公司報帳單據管理",
+  description: "拍照上傳、辨識、分類、匯出的公司報帳單據管理",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [

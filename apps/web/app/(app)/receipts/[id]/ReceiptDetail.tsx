@@ -53,7 +53,7 @@ export type ReceiptView = {
   recognitionWarnings: string[] | null;
   /** 掛在辨識中太久(執行它的 function 多半已被中止),開放重新辨識 */
   recognitionStale: boolean;
-  /** 不列入報帳:不算進月統計,月結匯出也不帶走 */
+  /** 不列入報帳:不算進統計,匯出也不帶走 */
   excludedFromReport: boolean;
 };
 
@@ -110,7 +110,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
       {receipt.excludedFromReport ? (
         <p className="banner">
-          這張單據<strong>不列入報帳</strong>:不算進月統計,月結匯出也不會帶走。單據與影像都還在。
+          這張單據<strong>不列入報帳</strong>:不算進統計,匯出也不會帶走。單據與影像都還在。
         </p>
       ) : null}
 

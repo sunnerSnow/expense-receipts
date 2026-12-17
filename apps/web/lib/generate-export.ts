@@ -5,14 +5,16 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 // archiver 8 是純 ESM 並改用具名 class,沒有舊版的 archiver('zip') 工廠函式
 import { ZipArchive } from "archiver";
-import { and, asc, eq, gte, isNull, lt, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, inArray } from "drizzle-orm";
 import { categories, exportBatches, receipts, users, type Db } from "@expense-receipts/db";
 import {
   buildExportRows,
   canTransitionStatus,
-  exportFileName,
+  dateRangeSlug,
+  exportRangeFileName,
   isExportable,
   toCsv,
+  type DateRange,
   type ExportBundle,
   type ReceiptForExport,
 } from "@expense-receipts/core";
@@ -23,18 +25,10 @@ export type ExportOutcome =
   | { kind: "empty" }
   | { kind: "conflict"; message: string };
 
-/** 該期間的日期區間([start, next)) */
-function monthBounds(year: number, month: number): { start: string; next: string } {
-  const start = `${year}-${String(month).padStart(2, "0")}-01`;
-  const next =
-    month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
-  return { start, next };
-}
-
 /**
  * 把影像打包成 zip(在記憶體裡組);沒有任何影像時回 null(不產生空 zip)。
  *
- * 在記憶體裡組的前提是量不大:個人用一個月幾十張、每張幾 MB。一個月上百張大圖
+ * 在記憶體裡組的前提是量不大:個人用一次幾十張、每張幾 MB。一次上百張大圖
  * 時要改成串流上傳(見 ADR-0010 的代價)。
  *
  * 讀不到影像就**整批失敗**而不是跳過:匯出之後單據會鎖成 exported,
@@ -74,7 +68,7 @@ async function buildImageZip(bundle: ExportBundle, uploads: FileStore): Promise<
 }
 
 /**
- * 產生某期間的月結匯出。
+ * 產生某個日期區間的匯出(區間由使用者指定,兩端都包含,見 ADR-0011)。
  *
  * 鐵律 5 的落實方式:
  * - `export_batches` 只 INSERT —— 先把檔案產出來,再插入帶路徑的批次紀錄
@@ -88,13 +82,12 @@ export async function generateExport(deps: {
   uploads: FileStore;
   /** 匯出檔(寫) */
   exports: FileStore;
-  periodYear: number;
-  periodMonth: number;
+  /** 要匯出的日期區間(呼叫端已用 core 的 `parseDateRange` 檢查過) */
+  range: DateRange;
   /** 發起匯出的使用者(寫進 export_batches.created_by) */
   createdBy: string;
 }): Promise<ExportOutcome> {
-  const { db, periodYear: year, periodMonth: month } = deps;
-  const { start, next } = monthBounds(year, month);
+  const { db, range } = deps;
 
   // 只撈已確認、列入報帳、且還沒被任何批次帶走的單據(與 core 的 isExportable 同一組條件)
   const rows = await db
@@ -126,8 +119,8 @@ export async function generateExport(deps: {
         eq(receipts.status, "confirmed"),
         eq(receipts.excludedFromReport, false),
         isNull(receipts.exportBatchId),
-        gte(receipts.invoiceDate, start),
-        lt(receipts.invoiceDate, next),
+        gte(receipts.invoiceDate, range.start),
+        lte(receipts.invoiceDate, range.end),
       ),
     )
     .orderBy(asc(receipts.invoiceDate));
@@ -145,16 +138,16 @@ export async function generateExport(deps: {
   const bundle = buildExportRows(rows as ReceiptForExport[]);
 
   /*
-    存進 DB 的是相對鍵值(如 `2026-07/<批次資料夾>/報帳清單_2026-07.csv`),不是絕對路徑或網址:
+    存進 DB 的是相對鍵值(如 `2026-11-20_2026-12-03/<批次資料夾>/報帳清單_….csv`),不是絕對路徑或網址:
     儲存空間換地方之後舊的位置會全部失效,而 export_batches 受鐵律 5 保護只允許
     INSERT,事後改不了。見 ADR-0007。
   */
-  const period = `${year}-${String(month).padStart(2, "0")}`;
-  const csvName = exportFileName(year, month, "csv");
-  const zipName = exportFileName(year, month, "zip");
+  const period = dateRangeSlug(range);
+  const csvName = exportRangeFileName(range, "csv");
+  const zipName = exportRangeFileName(range, "zip");
   /*
-    每一批放在自己的資料夾:同一個月可以匯出不只一次(匯出後又補確認了幾張),
-    鍵值只用年月的話,後一批會蓋掉前一批的檔案 —— 而前一批的紀錄改不了(鐵律 5),
+    每一批放在自己的資料夾:同一個區間可以匯出不只一次(匯出後又補確認了幾張),
+    鍵值只用起訖日的話,後一批會蓋掉前一批的檔案 —— 而前一批的紀錄改不了(鐵律 5),
     會變成紀錄還在、內容卻是別批的。
   */
   const folder = `${period}/${randomUUID()}`;
@@ -182,8 +175,11 @@ export async function generateExport(deps: {
     const inserted = await tx
       .insert(exportBatches)
       .values({
-        periodYear: year,
-        periodMonth: month,
+        // 舊欄位(NOT NULL):放起日的年月;實際區間以 period_start / period_end 為準
+        periodYear: Number(range.start.slice(0, 4)),
+        periodMonth: Number(range.start.slice(5, 7)),
+        periodStart: range.start,
+        periodEnd: range.end,
         createdBy: deps.createdBy,
         filePath: csvKey,
         imageZipPath: zip === null ? null : zipKey,

@@ -8,6 +8,7 @@
  *    不必比對 UUID。
  */
 
+import { dateRangeSlug, type DateRange } from "./date-range";
 import { amountToCents } from "./money";
 import type { Deductibility, ReceiptDocType } from "./receipt";
 
@@ -223,4 +224,10 @@ export function toCsv(bundle: ExportBundle): string {
 export function exportFileName(year: number, month: number, ext: "csv" | "zip"): string {
   const base = `報帳清單_${year}-${String(month).padStart(2, "0")}`;
   return ext === "csv" ? `${base}.csv` : `報帳憑證_${year}-${String(month).padStart(2, "0")}.zip`;
+}
+
+/** 指定區間的匯出檔名,如 `報帳清單_2026-11-20_2026-12-03.csv`(ADR-0011) */
+export function exportRangeFileName(range: DateRange, ext: "csv" | "zip"): string {
+  const slug = dateRangeSlug(range);
+  return ext === "csv" ? `報帳清單_${slug}.csv` : `報帳憑證_${slug}.zip`;
 }

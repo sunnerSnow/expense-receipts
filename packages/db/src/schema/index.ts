@@ -47,6 +47,15 @@ export const exportBatches = pgTable("export_batches", {
   id: uuid("id").primaryKey().defaultRandom(),
   periodYear: integer("period_year").notNull(),
   periodMonth: integer("period_month").notNull(),
+  /**
+   * 這一批涵蓋的日期區間(兩端都包含,見 ADR-0011)。
+   *
+   * 匯出改成自訂區間之後以這兩欄為準;`period_year` / `period_month` 留著放起日的
+   * 年月(舊欄位,NOT NULL)。改成自訂區間之前產生的批次這兩欄是 NULL,
+   * 那些批次就是整個 `period_year`-`period_month` 月。
+   */
+  periodStart: date("period_start"),
+  periodEnd: date("period_end"),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),

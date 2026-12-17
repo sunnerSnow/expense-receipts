@@ -246,7 +246,7 @@ export async function confirmReceipt(_prev: ActionState, formData: FormData): Pr
   if (!canTransitionStatus(rec.status, "confirmed")) return { error: "此狀態無法確認" };
   // 辨識還沒回來,欄位是空殼(金額 0),不能就這樣入帳
   if (rec.recognitionStatus === "queued") return { error: "AI 辨識中,請等辨識完成再確認" };
-  // 沒有日期的單據會落在所有月份篩選之外(月結匯出也撈不到),不可入帳
+  // 沒有日期的單據會落在所有月份篩選之外(匯出也撈不到),不可入帳
   if (rec.invoiceDate === null) return { error: "日期未填,請先補上日期再確認" };
   if (amountToCents(rec.amount) === 0) return { error: "金額為 0,請先填入正確金額再確認" };
 
@@ -286,7 +286,7 @@ export async function setReportInclusion(
   if (!rec) return { error: "找不到單據" };
   if (!canChangeReportInclusion(rec.status)) return { error: "已匯出的單據不可修改" };
 
-  // 條件再帶一次「還沒匯出」:上面檢查完到這裡之間,月結匯出可能剛好把它帶走(鐵律 5)
+  // 條件再帶一次「還沒匯出」:上面檢查完到這裡之間,匯出可能剛好把它帶走(鐵律 5)
   const updated = await getDb()
     .update(receipts)
     .set({ excludedFromReport: excluded, updatedAt: new Date() })

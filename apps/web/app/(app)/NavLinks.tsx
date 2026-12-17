@@ -17,16 +17,22 @@ export interface NavItem {
  */
 export function NavLinks({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
+  const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <>
       {items.map((item) => {
         /*
           子頁面也算在同一區(/receipts/123 屬於「單據」)。
-          例外是上傳頁:它在導覽列有自己的按鈕,不該讓「單據」也亮起來。
+          兩個例外:
+          - 上傳頁在導覽列有自己的按鈕,不該讓「單據」也亮起來
+          - 有更貼近的項目時讓給它:/receipts/daily 是「明細」,不是「單據」
         */
-        const inSection = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const current = inSection && !pathname.startsWith("/receipts/new");
+        const closerItemMatches = items.some(
+          (other) => other.href.length > item.href.length && matches(other.href),
+        );
+        const current =
+          matches(item.href) && !closerItemMatches && !pathname.startsWith("/receipts/new");
         return (
           <Link
             key={item.href}

@@ -33,7 +33,7 @@ users ──< receipts >── categories
 | `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency |
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
 | `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
-| `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進月統計、月結匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
+| `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進統計、匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
 | `raw_data` | 辨識原始資料(QR 原文,或 AI 的供應商/模型/token 用量/回傳 JSON),追溯用 |
 | `recognition_status` | none / queued / succeeded / failed —— AI 辨識的進度,與 `status` 分離 |
 | `recognition_error` | 辨識失敗原因(給人看的訊息) |
@@ -45,12 +45,13 @@ users ──< receipts >── categories
 
 ### export_batches
 
-一次月結匯出一列。**只允許 INSERT**(鐵律 5)—— 因此流程是「先產檔 → 再插入帶
+一次匯出一列。**只允許 INSERT**(鐵律 5)—— 因此流程是「先產檔 → 再插入帶
 路徑的批次紀錄」,不是「先建空批次 → 事後 UPDATE 補路徑」。
 
 | 欄位 | 意義 |
 |---|---|
-| `period_year` / `period_month` | 匯出的月份 |
+| `period_start` / `period_end` | 這一批涵蓋的日期區間,兩端都包含(使用者自訂,見 ADR-0011)。改成自訂區間之前的舊批次是 NULL |
+| `period_year` / `period_month` | 起日的年月(舊欄位,NOT NULL)。`period_start` 是 NULL 的舊批次才代表整個月 |
 | `file_path` | CSV 清單的相對鍵值(相對於 `EXPORT_DIR`,如 `2026-07/報帳清單_2026-07.csv`);早期資料是絕對路徑,讀取時正規化(ADR-0007) |
 | `image_zip_path` | 憑證影像 zip 的相對鍵值(該批完全沒有影像時為 NULL) |
 | `receipt_count` | 這批單據筆數 |
@@ -62,7 +63,7 @@ users ──< receipts >── categories
 ## 狀態機
 
 ```
-pending_review ──確認──▶ confirmed ──月結匯出──▶ exported(終態)
+pending_review ──確認──▶ confirmed ──匯出──▶ exported(終態)
 ```
 
 - 轉換規則的唯一出口:`packages/core` 的 `canTransitionStatus()`
@@ -90,7 +91,7 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
 「重新辨識」—— 判斷在 core 的 `isRecognitionStale`,依據是 `updated_at`。
 
 確認入帳的前置條件(`confirmReceipt`):非 queued、有日期、金額不為 0 ——
-缺日期的單據會落在所有月份區間之外,連月結都撈不到,不可入帳。
+缺日期的單據會落在所有日期區間之外,匯出撈不到,不可入帳。
 
 ### 不列入報帳(`excluded_from_report`)
 
@@ -99,7 +100,7 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
 
 - 可以來回切換,不動 `status`;待確認與已確認的單據都能設
 - 月統計不計入(列表頁仍然列出,並註明有幾筆沒算進去)
-- 月結匯出不帶走:可否匯出的唯一出處是 core 的 `isExportable()`
+- 匯出不帶走:可否匯出的唯一出處是 core 的 `isExportable()`
   (已確認 + 列入報帳 + 尚未被任何批次帶走)
 - 已匯出的單據不可改(鐵律 5,`canChangeReportInclusion()`)。不列入的單據不會被
   匯出,所以 exported 的單據這個旗標必為 false
@@ -114,7 +115,7 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
 - 每天的合計只算**列入報帳的台幣單據**(所有狀態都算,待確認的也是花掉的錢);
   外幣不換算所以不計入;剛好等於上限不算超過。規則只有一個出處:core 的
   `summarizeDailySpend()`,伺服器與瀏覽器(勾選時即時試算)用的是同一個函式
-- 超過的日子會在單據列表、每日明細(`/receipts/daily`)、月結頁提醒。使用者在
+- 超過的日子會在單據列表、每日明細(`/receipts/daily`)、匯出頁提醒。使用者在
   每日明細勾選哪幾張「不列入報帳」把金額壓回來 —— 用的就是上面那個旗標,
   沒有另外的狀態
 - **不擋任何動作**:不勾、照樣匯出也可以。只是匯出是終態,所以超過時要先勾

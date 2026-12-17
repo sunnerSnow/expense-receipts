@@ -10,16 +10,6 @@ export interface CategorySeed {
 }
 
 export const DEFAULT_CATEGORIES: readonly CategorySeed[] = [
-  { code: "travel", name: "差旅費" },
   { code: "transport", name: "交通費" },
   { code: "meals", name: "伙食費" },
-  { code: "entertainment", name: "交際費" },
-  { code: "office_supplies", name: "文具用品" },
-  { code: "postage", name: "郵電費" },
-  { code: "utilities", name: "水電瓦斯費" },
-  { code: "rent", name: "租金支出" },
-  { code: "software", name: "軟體與雲端服務" },
-  { code: "hardware", name: "設備與雜項購置" },
-  { code: "insurance", name: "保險費" },
-  { code: "misc", name: "雜費" },
 ];
