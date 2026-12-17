@@ -73,3 +73,11 @@ export {
   type ReceiptForStats,
   type ReceiptSummary,
 } from "./stats";
+export {
+  parseDailyLimit,
+  summarizeDailySpend,
+  DAILY_LIMIT_MAX_CENTS,
+  type DailyLimitInput,
+  type DailySpend,
+  type ReceiptForDailyLimit,
+} from "./daily-limit";

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { findOverLimitDays } from "@/lib/daily-limit";
 import { getDb } from "@/lib/db";
 import { generateExport } from "@/lib/generate-export";
 import { getStores } from "@/lib/storage";
@@ -28,6 +29,15 @@ export async function requestExport(
   const year = Number(match[1]);
   const month = Number(match[2]);
   if (month < 1 || month > 12) return { error: "月份不正確" };
+
+  // 超過當日上限不擋匯出,但匯出是終態 —— 要使用者明講「我知道」才做。
+  // 在這裡重算一次,不信任畫面:勾選框可能是在別人加了單據之前載入的
+  const overLimit = await findOverLimitDays(period);
+  if (overLimit.days.length > 0 && formData.get("ackOverLimit") !== "on") {
+    return {
+      error: `${period} 有 ${overLimit.days.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
+    };
+  }
 
   const stores = getStores();
   let outcome;

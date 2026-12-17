@@ -125,12 +125,29 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 
 ## 6a. 樣式
 
+設計方向是**黃框手繪**(跟「會議小幫手」方案 A 同一套語言):鮮黃導覽帶、米色紙張
+卡片(頂端一小段黃條)、黑框貼紙標籤、粉圓標題,小幫手是一張有臉的收據。
+手繪感留給插圖與標題;表單與數字維持規矩 —— 這仍是單手拿手機核對金額的工具。
+
 - **不寫內嵌 `style={{...}}`**。所有樣式走 `apps/web/app/globals.css` 的 token 與
   元件 class(`.card` / `.btn` / `.field` / `.chip` / `.banner` / `.item` …)
 - 顏色、圓角、陰影只用 CSS 變數,不寫死色碼 —— 深色主題靠 token 覆寫,
   元件本身不進 media query
-- 語意色(綠/琥珀/紅)與品牌色分開:狀態不是裝飾,`STATUS_CHIP` 之類的對應表
-  放 `lib/labels.ts`
+- **黃色底上的字與線一律用 `--on-y`(固定墨黑),不要用 `--ink`**:`--ink` 在深色
+  主題會翻成亮色,放在黃底上就看不到。導覽帶、主要按鈕、有填色的 `.chip` 都是這樣。
+  反過來,會跟著主題翻轉的外框用 `--outline`
+- **小幫手(`app/_components/Mascot.tsx`)的線條是寫死的墨黑**,只能放在黃色或淺色
+  底上。放在一般頁面時由 `--mascot-plate` 在深色主題墊一塊黃色圓底;新的擺放位置
+  要記得套(見 `.empty .mascot`)
+- 粉圓(`--font-display`)只有一個字重,只用在標題、導覽、按鈕、統計數字;
+  內文與表單欄位用系統黑體。要強調請換字級或填色,不要對粉圓加 `font-weight`
+- 語意色(綠/黃/紫/紅)與品牌色分開:狀態不是裝飾,`STATUS_CHIP` 之類的對應表
+  放 `lib/labels.ts`。`.chip` 用**填色**分狀態(`-fill`),整塊提示用淡底(`-soft`),
+  直接當文字的用 `-ink`
+- **`.banner` 是直向的 flex**:裡面每個子元素各占一行。一句話裡有粗體或連結時要
+  整句包進一個 `<span>`,否則會被拆成好幾行
+- 導覽列的寬度是算過的(標誌 + 四個連結 + 上傳 + 頭像剛好塞進 390px);要加項目
+  先在手機寬度截圖確認沒被擠出去
 - 金額、統編、日期加 `.tnum`(等寬數字),欄位才對得齊
 - 新增元件 class 時注意串接權重:`.field > span` 這種型別選擇器(0,1,1)會蓋掉
   `.field-hint`(0,1,0),已踩過一次
@@ -178,6 +195,16 @@ NEXT_DIST_DIR=.next-verify npx next dev -p 3005   # 用另一個輸出目錄與 
 副作用要記得清:Next 會自動把 `<distDir>/types/**/*.ts` 加進
 `apps/web/tsconfig.json` 的 `include`。驗證完把那一行拿掉,別讓暫時目錄
 進版控。
+
+## 7j. 受控的表單欄位不要配 `<form action>`
+
+React 在 `<form action={...}>` 的 action 完成後會把表單重設回初始值。欄位如果是
+受控的(`checked={...}` / `value={...}` 由 state 決定),重設只改到 DOM、state 沒變 ——
+資料存對了,畫面上的勾卻不見了(每日明細的勾選框實際踩到)。
+
+受控欄位的表單改成自己接 `onSubmit`:`preventDefault()` 後在 `startTransition` 裡
+呼叫 `useActionState` 給的 action(見 `receipts/daily/DayCard.tsx`)。欄位不受控
+(`defaultValue` / `defaultChecked`)的表單照常用 `<form action>`。
 
 ## 7d. 前端行為要在真實瀏覽器裡驗
 

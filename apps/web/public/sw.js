@@ -10,7 +10,7 @@
   - 其他所有請求  → 一律走網路,service worker 不插手
 */
 
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL_CACHE = `offline-shell-${VERSION}`;
 const ASSET_CACHE = `static-assets-${VERSION}`;
 

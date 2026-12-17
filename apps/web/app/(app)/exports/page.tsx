@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { and, desc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { exportBatches, receipts, users } from "@expense-receipts/db";
-import { formatAmount, summarizeReceipts } from "@expense-receipts/core";
+import { formatAmount,
+  formatCents, summarizeReceipts } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
+import { findOverLimitDays } from "@/lib/daily-limit";
 import { ExportForm } from "./ExportForm";
 
 function currentMonth(): string {
@@ -82,6 +84,9 @@ export default async function ExportsPage({
     );
 
   const summary = summarizeReceipts(pending);
+
+  // 超過當日上限的日子:匯出前再提醒一次(已匯出就不能再改了)
+  const overLimit = await findOverLimitDays(month);
 
   // 這個月還沒確認的筆數:提醒使用者「先去確認,不然這批不會被匯出」
   const unconfirmed = await db
@@ -189,12 +194,38 @@ export default async function ExportsPage({
 
       {unconfirmed.length > 0 ? (
         <p className="banner banner-warn">
-          這個月還有 <strong>{unconfirmed.length}</strong> 筆待確認的單據不會被匯出。{" "}
-          <Link href={`/receipts?month=${month}&status=pending_review`}>先去確認</Link>
+          {/* .banner 是直向的 flex:一句話要包成一個 span,不然粗體數字會自己斷成一行 */}
+          <span>
+            這個月還有 <strong>{unconfirmed.length}</strong> 筆待確認的單據不會被匯出。{" "}
+            <Link href={`/receipts?month=${month}&status=pending_review`}>先去確認</Link>
+          </span>
         </p>
       ) : null}
 
-      <ExportForm month={month} count={summary.count} />
+      {overLimit.days.length > 0 ? (
+        <p className="banner banner-danger" role="alert">
+          <strong>
+            {month} 有 {overLimit.days.length} 天超過當日上限
+            {overLimit.limitCents !== null ? `(${formatCents(overLimit.limitCents)})` : ""}
+          </strong>
+          <span className="small">
+            匯出之後就不能再改。要剔掉哪幾張先到每日明細勾選;維持原樣也可以,由你決定。
+          </span>
+          <span className="row small">
+            {overLimit.days.map((d) => (
+              <Link
+                key={d.date}
+                href={`/receipts/daily?month=${month}#d-${d.date}`}
+                className="chip chip-danger tnum"
+              >
+                {d.date.slice(5).replace("-", "/")} 超出 {formatCents(d.overCents)}
+              </Link>
+            ))}
+          </span>
+        </p>
+      ) : null}
+
+      <ExportForm month={month} count={summary.count} overLimitDays={overLimit.days.length} />
 
       <h2>匯出紀錄</h2>
       {batches.length === 0 ? (

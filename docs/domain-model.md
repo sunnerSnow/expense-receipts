@@ -39,6 +39,10 @@ users ──< receipts >── categories
 | `recognition_error` | 辨識失敗原因(給人看的訊息) |
 | `recognition_warnings` | 需人工核對的提示清單,由 core 的 `normalizeRecognition` 產出 |
 
+### app_settings
+
+全系統共用的設定,只有一列。目前只有 `daily_limit`(當日上限,見下方「當日上限」)。
+
 ### export_batches
 
 一次月結匯出一列。**只允許 INSERT**(鐵律 5)—— 因此流程是「先產檔 → 再插入帶
@@ -101,6 +105,22 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
   匯出,所以 exported 的單據這個旗標必為 false
 - 發票號碼去重照常生效:不列入的單據仍然佔著它的發票號碼
 
+### 當日上限(`app_settings.daily_limit`)
+
+公司對「同一天可以報多少」的規定(例如每天 4,000)。它是**提醒,不是鎖**:
+
+- 設定存在 `app_settings`(全系統只有一列,`id` 固定為 1,CHECK 保證)。這是公司的
+  規定而不是個人偏好,所以不掛在 `users` 上;只有管理者能改。NULL = 不設上限
+- 每天的合計只算**列入報帳的台幣單據**(所有狀態都算,待確認的也是花掉的錢);
+  外幣不換算所以不計入;剛好等於上限不算超過。規則只有一個出處:core 的
+  `summarizeDailySpend()`,伺服器與瀏覽器(勾選時即時試算)用的是同一個函式
+- 超過的日子會在單據列表、每日明細(`/receipts/daily`)、月結頁提醒。使用者在
+  每日明細勾選哪幾張「不列入報帳」把金額壓回來 —— 用的就是上面那個旗標,
+  沒有另外的狀態
+- **不擋任何動作**:不勾、照樣匯出也可以。只是匯出是終態,所以超過時要先勾
+  「我知道」才匯出(伺服器端會重算並檢查,不只靠畫面)
+- 已匯出的單據照樣算進當日合計(那筆錢確實報了),但不能再改
+
 ### login_attempts
 
 登入嘗試紀錄,給登入次數限制用(ADR-0010:登入頁在公網上)。判斷規則在 core 的
@@ -137,5 +157,6 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
 | 辨識中的單據不被人工覆寫 | server action 檢查 `recognition_status='queued'` 就拒絕編輯/確認 |
 | 單據不被重複匯出 | 撈取條件 `status='confirmed' AND export_batch_id IS NULL` + 交易內再以 status 為條件更新 |
 | 不列入報帳的單據不被匯出、不計入統計 | core `isExportable()` + 撈取條件 `excluded_from_report = false`;統計前先濾掉 |
+| 超過當日上限不會悄悄被匯出 | 匯出動作重算 `findOverLimitDays()`,有超過且沒帶「我知道」就拒絕 |
 | 密碼不能被無限次猜測 | core `assessLoginThrottle()`,在比對密碼前先登記再計數;紀錄存 DB |
 | 匯出批次與單據狀態一致 | 兩者同一交易;更新筆數不符即回滾整批 |

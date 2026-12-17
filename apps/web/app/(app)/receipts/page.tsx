@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Mascot } from "../../_components/Mascot";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import {
@@ -9,6 +10,7 @@ import {
   type ReceiptStatus,
 } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
+import { findOverLimitDays, monthBounds } from "@/lib/daily-limit";
 import {
   DEDUCTIBILITY_CHIP,
   DEDUCTIBILITY_LABELS,
@@ -19,18 +21,6 @@ import {
 function currentMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function monthBounds(month: string): { start: string; next: string } {
-  const [y, m] = month.split("-").map(Number);
-  const year = y ?? new Date().getFullYear();
-  const mon = m ?? 1;
-  const start = `${month}-01`;
-  const next =
-    mon === 12
-      ? `${year + 1}-01-01`
-      : `${year}-${String(mon + 1).padStart(2, "0")}-01`;
-  return { start, next };
 }
 
 function isStatus(v: string | undefined): v is ReceiptStatus {
@@ -71,6 +61,7 @@ export default async function ReceiptsPage({
   const month = requested ?? defaultMonth;
   const autoSwitched = requested === null && month !== currentMonth();
   const { start, next } = monthBounds(month);
+  const overLimit = await findOverLimitDays(month);
 
   const conds = [gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)];
   if (status) conds.push(eq(receipts.status, status));
@@ -179,6 +170,27 @@ export default async function ReceiptsPage({
         </div>
       ) : null}
 
+      {/* 超過當日上限的提醒:只提醒、不擋,到每日明細去決定哪幾張不要報 */}
+      {overLimit.days.length > 0 ? (
+        <p className="banner banner-danger" role="alert">
+          <strong>
+            {month} 有 {overLimit.days.length} 天超過當日上限
+            {overLimit.limitCents !== null ? `(${formatCents(overLimit.limitCents)})` : ""}
+          </strong>
+          <span className="row small">
+            {overLimit.days.map((d) => (
+              <Link
+                key={d.date}
+                href={`/receipts/daily?month=${month}#d-${d.date}`}
+                className="chip chip-danger tnum"
+              >
+                {d.date.slice(5).replace("-", "/")} 超出 {formatCents(d.overCents)}
+              </Link>
+            ))}
+          </span>
+        </p>
+      ) : null}
+
       {autoSwitched ? (
         <p className="small muted">
           {currentMonth()} 沒有單據,已自動顯示最近有資料的 <strong>{month}</strong>。
@@ -224,6 +236,10 @@ export default async function ReceiptsPage({
             外幣金額是單據上的原幣,未換算台幣;可扣抵進項與分類小計只計台幣單據。
           </p>
         ) : null}
+
+        <Link href={`/receipts/daily?month=${month}`} className="btn btn-sm">
+          看每日明細與當日上限
+        </Link>
 
         {summary.byCategory.length > 0 ? (
           <details>
@@ -276,7 +292,8 @@ export default async function ReceiptsPage({
 
       {rows.length === 0 ? (
         <div className="empty">
-          <p>{month} 沒有單據。</p>
+          <Mascot />
+          <p>{month} 還沒有單據,拍一張給我吧。</p>
           <Link href="/receipts/new" className="btn btn-primary">
             ＋ 上傳單據
           </Link>

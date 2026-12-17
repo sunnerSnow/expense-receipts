@@ -1,38 +1,39 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { MascotFace } from "../_components/Mascot";
+import { NavLinks, type NavItem } from "./NavLinks";
 import { OfflineSync } from "./OfflineSync";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+
+  const items: NavItem[] = [
+    { href: "/receipts", label: "單據" },
+    { href: "/exports", label: "月結" },
+    { href: "/categories", label: "分類" },
+  ];
+  if (user.role === "admin") items.push({ href: "/users", label: "使用者" });
 
   return (
     <>
       {/*
         導覽列吸頂並可橫向滑動:手機寬度放不下所有項目,擠成兩行比可滑動更難用。
         「上傳」是這個工具唯一的高頻動作,做成實心 pill 與其他項目區隔。
+        目前所在的頁面由 NavLinks 標上 aria-current(底下畫波浪線)。
         登出刻意不放這裡 —— 導覽列的位置要留給每天都會用到的東西,
         登出放在 /account(點名字進去)。
       */}
-      <nav className="app-nav">
-        <Link href="/receipts" className="nav-link">
-          單據
+      <nav className="app-nav" aria-label="主要">
+        <Link href="/receipts" className="nav-logo" aria-label="報帳單據首頁">
+          <MascotFace />
         </Link>
-        <Link href="/exports" className="nav-link">
-          月結
-        </Link>
-        <Link href="/categories" className="nav-link">
-          分類
-        </Link>
-        {user.role === "admin" ? (
-          <Link href="/users" className="nav-link">
-            使用者
-          </Link>
-        ) : null}
+        <NavLinks items={items} />
         <Link href="/receipts/new" className="nav-cta spread">
           ＋ 上傳
         </Link>
-        <Link href="/account" className="nav-link">
-          {user.name}
+        {/* 帳號入口縮成一個圓形頭像(名字的第一個字):名字長短不一,整個放上去會把導覽列擠出螢幕 */}
+        <Link href="/account" className="nav-avatar" aria-label={`帳號:${user.name}`}>
+          {Array.from(user.name.trim())[0] ?? "我"}
         </Link>
       </nav>
       <main>

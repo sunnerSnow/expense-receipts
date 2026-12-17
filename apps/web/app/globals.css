@@ -1,10 +1,13 @@
 /*
  * 設計系統 —— 單一真相源。
  *
- * 方向:琥珀橘 + 暖中性(依使用者提供的設計稿定調)。這是單手拿手機操作的工具:
- * 出差回來或月底時把照片丟進來、核對 AI 讀到什麼、交一份乾淨的檔案給會計。
- * 所以資訊設計優先於排版美感 —— 狀態要一眼可掃、金額要對得齊、
- * 主要動作要隨手可及。
+ * 方向:黃框手繪(與「會議小幫手」方案 A 同一套語言)。鮮黃的導覽帶、米色紙張
+ * 卡片、粗黑線條的貼紙標籤,加上一張有臉的收據當小幫手。
+ *
+ * 但這仍是單手拿手機操作的工具:出差回來或月底時把照片丟進來、核對 AI 讀到
+ * 什麼、交一份乾淨的檔案給會計。所以資訊設計優先於排版趣味 —— 狀態要一眼
+ * 可掃、金額要對得齊、主要動作要隨手可及。手繪感留給插圖與標題,表單與數字
+ * 維持規矩。
  *
  * 規則:頁面只用這裡的 class,不要寫內嵌 style(見 docs/conventions.md)。
  */
@@ -13,43 +16,62 @@
 :root {
   color-scheme: light dark;
 
-  /* 品牌琥珀橘 */
-  --amber-700: #b96a00;
-  --amber-600: #e08600;
-  --amber-500: #f5a623;
-  --amber-200: #ffdda6;
-  --amber-100: #fff0d4;
+  /* 品牌黃。黃色上面的字與線一律用 --on-y,不隨深淺主題翻轉 */
+  --y: #ffdd00;
+  --y2: #fff34d;
+  --y-soft: #fff7b8;
+  --on-y: #232323;
 
-  /* 中性色刻意偏暖:純灰看起來像沒選過 */
-  --ink-900: #231c12;
-  --ink-700: #423827;
-  --ink-500: #6e6355;
-  --ink-400: #8f8474;
+  /* 兩個輔色:薄荷綠、薰衣草紫(插圖與狀態填色用) */
+  --mint: #19dfa0;
+  --lav: #9784ff;
 
-  --line: #e9e0ce;
-  --line-strong: #d8ccb2;
+  --ink: #232323;
+  --ink-2: #5e5948;
+  --ink-3: #8c8672;
+
+  --ground: #ffffff;
+  --paper: #f3eedc;
+  --paper-2: #f2f2f2;
+  --ice: #dff0f2;
   --surface: #ffffff;
-  --surface-2: #fdfaf3;
-  --ground: #fbf4e6;
 
-  /* 語意色與品牌色分開:狀態不是裝飾 */
-  --ok-600: #1e7a4c;
-  --ok-100: #ddf2e5;
-  --warn-600: #a2650d;
-  --warn-100: #fdeccb;
-  --danger-600: #bf3626;
-  --danger-100: #fbe4e0;
-  --info-600: #2b6ca3;
-  --info-100: #e2eefa;
+  --line: #d9d3bf;
+  --line-strong: #a9a38d;
+  /* 貼紙外框、焦點框的顏色:淺色主題是墨黑,深色主題翻成亮色 */
+  --outline: #232323;
 
-  --radius-card: 18px;
-  --radius-field: 12px;
+  /*
+    語意色與品牌色分開:狀態不是裝飾。
+    -fill 是貼紙標籤的填色(上面一律放 --on-y 的深色字),-soft 是整塊提示的底色,
+    -ink 是直接當文字用的顏色。
+  */
+  --ok-fill: #19dfa0;
+  --ok-soft: #d6f8ea;
+  --ok-ink: #0b7a55;
+  --warn-fill: #ffdd00;
+  --warn-soft: #fff7b8;
+  --info-fill: #cfc7ff;
+  --info-soft: #ece9ff;
+  --danger-fill: #ff9c8f;
+  --danger-soft: #ffe4df;
+  --danger-ink: #b3261e;
+
+  --radius-card: 4px;
+  --radius-field: 4px;
+  --radius-btn: 3px;
   --radius-pill: 999px;
 
-  --shadow-card: 0 1px 2px rgb(35 28 18 / 6%), 0 8px 24px -12px rgb(35 28 18 / 14%);
+  --shadow-dock: 0 1px 0 rgb(35 35 35 / 8%), 0 18px 40px -24px rgb(35 35 35 / 35%);
 
   --font-sans: system-ui, -apple-system, "PingFang TC", "Noto Sans TC",
     "Microsoft JhengHei", "Segoe UI", sans-serif;
+  /* 粉圓只有一個字重;--font-huninn 由 app/layout.tsx 的 next/font 提供 */
+  --font-display: var(--font-huninn), "PingFang TC", "Noto Sans TC", "Microsoft JhengHei",
+    system-ui, sans-serif;
+
+  /* 小幫手的線條是寫死的墨黑,深色主題要墊一塊黃色圓底才看得到 */
+  --mascot-plate: transparent;
 
   --page-max: 620px;
 }
@@ -57,87 +79,82 @@
 /* 深色主題的 token 覆寫(元件一律透過 token 取色,不在 media query 裡寫樣式) */
 @media (prefers-color-scheme: dark) {
   :root {
-    --amber-700: #ffc978;
-    --amber-600: #f5a623;
-    --amber-500: #ffb945;
-    --amber-200: #5c4110;
-    --amber-100: #3a2a0c;
+    --y2: #ffdd00;
+    --y-soft: #4a4108;
 
-    --ink-900: #f6efe2;
-    --ink-700: #dfd5c3;
-    --ink-500: #b0a693;
-    --ink-400: #8d8474;
+    --ink: #f4f0e4;
+    --ink-2: #c9c3b0;
+    --ink-3: #9a947f;
+    --mascot-plate: #ffdd00;
 
-    --line: #362d1f;
-    --line-strong: #4a3f2d;
-    --surface: #241d14;
-    --surface-2: #2b2318;
-    --ground: #191410;
+    --ground: #1b1a16;
+    --paper: #2b2922;
+    --paper-2: #242320;
+    --ice: #22303a;
+    --surface: #36342c;
 
-    --ok-600: #6cd39b;
-    --ok-100: #123326;
-    --warn-600: #f3bb5c;
-    --warn-100: #3a2a0c;
-    --danger-600: #ff9b8d;
-    --danger-100: #3d1c17;
-    --info-600: #8ec2ec;
-    --info-100: #142838;
+    --line: #45423a;
+    --line-strong: #6f6a5b;
+    --outline: #f4f0e4;
 
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px -12px rgb(0 0 0 / 60%);
+    --ok-soft: #12382c;
+    --ok-ink: #5fe3b5;
+    --warn-soft: #403708;
+    --info-soft: #2a2550;
+    --danger-soft: #45211c;
+    --danger-ink: #ff9c8f;
+
+    --shadow-dock: 0 1px 0 rgb(0 0 0 / 40%), 0 18px 40px -24px rgb(0 0 0 / 80%);
   }
 }
 
 /* 手動切換必須贏過系統偏好 —— 兩個方向都要寫 */
 :root[data-theme="dark"] {
-  --amber-700: #ffc978;
-  --amber-600: #f5a623;
-  --amber-500: #ffb945;
-  --amber-200: #5c4110;
-  --amber-100: #3a2a0c;
-  --ink-900: #f6efe2;
-  --ink-700: #dfd5c3;
-  --ink-500: #b0a693;
-  --ink-400: #8d8474;
-  --line: #362d1f;
-  --line-strong: #4a3f2d;
-  --surface: #241d14;
-  --surface-2: #2b2318;
-  --ground: #191410;
-  --ok-600: #6cd39b;
-  --ok-100: #123326;
-  --warn-600: #f3bb5c;
-  --warn-100: #3a2a0c;
-  --danger-600: #ff9b8d;
-  --danger-100: #3d1c17;
-  --info-600: #8ec2ec;
-  --info-100: #142838;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px -12px rgb(0 0 0 / 60%);
+  --mascot-plate: #ffdd00;
+  --y2: #ffdd00;
+  --y-soft: #4a4108;
+  --ink: #f4f0e4;
+  --ink-2: #c9c3b0;
+  --ink-3: #9a947f;
+  --ground: #1b1a16;
+  --paper: #2b2922;
+  --paper-2: #242320;
+  --ice: #22303a;
+  --surface: #36342c;
+  --line: #45423a;
+  --line-strong: #6f6a5b;
+  --outline: #f4f0e4;
+  --ok-soft: #12382c;
+  --ok-ink: #5fe3b5;
+  --warn-soft: #403708;
+  --info-soft: #2a2550;
+  --danger-soft: #45211c;
+  --danger-ink: #ff9c8f;
+  --shadow-dock: 0 1px 0 rgb(0 0 0 / 40%), 0 18px 40px -24px rgb(0 0 0 / 80%);
 }
 
 :root[data-theme="light"] {
-  --amber-700: #b96a00;
-  --amber-600: #e08600;
-  --amber-500: #f5a623;
-  --amber-200: #ffdda6;
-  --amber-100: #fff0d4;
-  --ink-900: #231c12;
-  --ink-700: #423827;
-  --ink-500: #6e6355;
-  --ink-400: #8f8474;
-  --line: #e9e0ce;
-  --line-strong: #d8ccb2;
+  --mascot-plate: transparent;
+  --y2: #fff34d;
+  --y-soft: #fff7b8;
+  --ink: #232323;
+  --ink-2: #5e5948;
+  --ink-3: #8c8672;
+  --ground: #ffffff;
+  --paper: #f3eedc;
+  --paper-2: #f2f2f2;
+  --ice: #dff0f2;
   --surface: #ffffff;
-  --surface-2: #fdfaf3;
-  --ground: #fbf4e6;
-  --ok-600: #1e7a4c;
-  --ok-100: #ddf2e5;
-  --warn-600: #a2650d;
-  --warn-100: #fdeccb;
-  --danger-600: #bf3626;
-  --danger-100: #fbe4e0;
-  --info-600: #2b6ca3;
-  --info-100: #e2eefa;
-  --shadow-card: 0 1px 2px rgb(35 28 18 / 6%), 0 8px 24px -12px rgb(35 28 18 / 14%);
+  --line: #d9d3bf;
+  --line-strong: #a9a38d;
+  --outline: #232323;
+  --ok-soft: #d6f8ea;
+  --ok-ink: #0b7a55;
+  --warn-soft: #fff7b8;
+  --info-soft: #ece9ff;
+  --danger-soft: #ffe4df;
+  --danger-ink: #b3261e;
+  --shadow-dock: 0 1px 0 rgb(35 35 35 / 8%), 0 18px 40px -24px rgb(35 35 35 / 35%);
 }
 
 /* ---------- base ---------- */
@@ -154,10 +171,10 @@ html {
 body {
   margin: 0;
   background: var(--ground);
-  color: var(--ink-900);
+  color: var(--ink);
   font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -165,25 +182,30 @@ main {
   max-width: var(--page-max);
   margin: 0 auto;
   /* 底部留白給吸底動作列 + iPhone 安全區 */
-  padding: 1.25rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+  padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
-h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+h1,
+h2 {
   margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
   text-wrap: balance;
 }
 
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+}
+
 h2 {
-  font-size: 1.125rem;
-  line-height: 1.3;
-  margin: 0;
-  text-wrap: balance;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
 }
 
 p {
@@ -191,16 +213,17 @@ p {
 }
 
 a {
-  color: var(--amber-700);
-  text-underline-offset: 2px;
+  color: var(--ink);
+  text-decoration: underline dotted;
+  text-underline-offset: 5px;
 }
 
 a:hover {
-  color: var(--amber-600);
+  text-decoration-style: solid;
 }
 
 :focus-visible {
-  outline: 2px solid var(--amber-600);
+  outline: 3px solid var(--outline);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -237,18 +260,11 @@ a:hover {
 }
 
 .muted {
-  color: var(--ink-500);
+  color: var(--ink-2);
 }
 
 .small {
   font-size: 0.875rem;
-}
-
-.label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--ink-400);
 }
 
 /* 金額、統編、日期一律等寬數字,欄位才對得齊 */
@@ -256,55 +272,71 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- card ---------- */
+/* ---------- card:一張紙,頂端一小段黃條 ---------- */
 .card {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  position: relative;
+  background: var(--paper);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  padding: 1rem;
+  padding: 1.375rem 1.125rem 1.125rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
 
+.card::before {
+  content: "";
+  position: absolute;
+  left: 1.125rem;
+  top: 0;
+  width: 5.5rem;
+  height: 5px;
+  background: var(--y2);
+}
+
+/* 次要的容器(篩選、收合區):灰底、沒有黃條 */
 .card-flat {
-  background: var(--surface-2);
-  border: 1px solid var(--line);
+  background: var(--paper-2);
   border-radius: var(--radius-card);
-  padding: 1rem;
+  padding: 1rem 1.125rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
 
-/* ---------- buttons(pill,依設計稿) ---------- */
+/* details 當容器時不能是 flex:收合狀態下 gap 會多出一截空白 */
+details.card-flat {
+  display: block;
+}
+
+/* ---------- buttons ---------- */
 .btn {
   --btn-bg: var(--surface);
-  --btn-fg: var(--ink-900);
-  --btn-border: var(--line-strong);
+  --btn-fg: var(--ink);
+  --btn-border: var(--outline);
   appearance: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
   min-height: 44px; /* 手指目標 */
-  padding: 0.55rem 1.25rem;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius-pill);
+  padding: 0.5rem 1.125rem;
+  border: 1.5px solid var(--btn-border);
+  border-radius: var(--radius-btn);
   background: var(--btn-bg);
   color: var(--btn-fg);
-  font: inherit;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
   line-height: 1.2;
   cursor: pointer;
   text-decoration: none;
-  transition: filter 120ms ease, transform 120ms ease;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
 .btn:hover:not(:disabled) {
-  filter: brightness(0.97);
-  color: var(--btn-fg);
+  --btn-bg: var(--y-soft);
+  text-decoration: none;
 }
 
 .btn:active:not(:disabled) {
@@ -316,32 +348,73 @@ a:hover {
   cursor: not-allowed;
 }
 
+/* 主要動作:黃底 + 黑色圓形箭頭(方案 A 的招牌按鈕) */
 .btn-primary {
-  --btn-bg: var(--amber-600);
-  --btn-fg: #2b1a00;
+  --btn-bg: var(--y2);
+  --btn-fg: var(--on-y);
   --btn-border: transparent;
-  box-shadow: 0 1px 2px rgb(176 106 0 / 30%), 0 8px 20px -10px rgb(176 106 0 / 50%);
+  gap: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.btn-primary:hover:not(:disabled) {
+  --btn-bg: var(--y);
+}
+
+.btn-primary::after {
+  content: "";
+  flex: none;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  background: var(--on-y)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 0.75rem no-repeat;
 }
 
 .btn-danger {
-  --btn-bg: var(--danger-100);
-  --btn-fg: var(--danger-600);
-  --btn-border: transparent;
+  --btn-fg: var(--danger-ink);
+  --btn-border: var(--danger-ink);
 }
 
+.btn-danger:hover:not(:disabled) {
+  --btn-bg: var(--danger-soft);
+}
+
+/* 不搶戲的次要動作:看起來像一條手寫的點線連結 */
 .btn-quiet {
   --btn-bg: transparent;
   --btn-border: transparent;
-  --btn-fg: var(--ink-500);
-  font-weight: 500;
+  --btn-fg: var(--ink-2);
   min-height: 36px;
-  padding: 0.35rem 0.6rem;
+  padding: 0.35rem 0.4rem;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: underline dotted;
+  text-underline-offset: 5px;
+}
+
+.btn-quiet:hover:not(:disabled) {
+  --btn-bg: transparent;
+  --btn-fg: var(--ink);
+  text-decoration: underline;
 }
 
 .btn-sm {
   min-height: 36px;
-  padding: 0.35rem 0.9rem;
-  font-size: 0.875rem;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.9375rem;
+}
+
+.btn-sm.btn-primary {
+  padding-right: 0.5rem;
+}
+
+.btn-sm.btn-primary::after {
+  width: 1.375rem;
+  height: 1.375rem;
+  background-size: 0.625rem;
 }
 
 .btn-block {
@@ -359,13 +432,13 @@ a:hover {
    (權重 0,1,1 蓋過 .field-hint 的 0,1,0),提示被畫成粗體深色 */
 .field > label {
   font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--ink-700);
+  font-weight: 700;
+  color: var(--ink);
 }
 
 .field-hint {
   font-size: 0.8125rem;
-  color: var(--ink-500);
+  color: var(--ink-2);
 }
 
 .input,
@@ -378,27 +451,57 @@ a:hover {
   min-width: 0;
   min-height: 44px;
   padding: 0.6rem 0.75rem;
-  border: 1px solid var(--line-strong);
+  border: 1.5px solid var(--line-strong);
   border-radius: var(--radius-field);
   background: var(--surface);
-  color: var(--ink-900);
+  color: var(--ink);
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
 
+.input:hover:not(:disabled),
+.select:hover:not(:disabled) {
+  border-color: var(--outline);
+}
+
+/* 欄位的焦點用「黑框 + 黃色光暈」,比預設外框更貼合紙張上的表單 */
+.input:focus-visible,
+.select:focus-visible {
+  outline: none;
+  border-color: var(--outline);
+  box-shadow: 0 0 0 3px var(--y);
+}
+
 .input:disabled,
 .select:disabled {
-  background: var(--surface-2);
-  color: var(--ink-400);
+  background: var(--paper-2);
+  border-style: dashed;
+  color: var(--ink-3);
 }
 
 .input::placeholder {
-  color: var(--ink-400);
+  color: var(--ink-3);
 }
 
+/* 選照片的欄位長得像一塊可以把東西丟進去的地方:點線框 + 黃色的選檔按鈕 */
 .input[type="file"] {
-  padding: 0.5rem;
+  padding: 0.75rem;
+  border: 2px dotted var(--line-strong);
+  background: var(--paper-2);
   font-size: 0.9375rem;
+  color: var(--ink-2);
+}
+
+.input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-radius: var(--radius-btn);
+  background: var(--y2);
+  color: var(--on-y);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  cursor: pointer;
 }
 
 /*
@@ -456,66 +559,76 @@ a:hover {
   gap: 0.4rem;
   min-height: 44px;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-btn);
   background: var(--surface);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 1rem;
   cursor: pointer;
 }
 
 .choice > label:has(input:checked) {
-  border-color: var(--amber-600);
-  background: var(--amber-100);
-  color: var(--amber-700);
+  border-color: var(--on-y);
+  background: var(--y);
+  color: var(--on-y);
+}
+
+.choice > label:has(input:focus-visible) {
+  outline: 3px solid var(--outline);
+  outline-offset: 2px;
 }
 
 .choice input {
-  accent-color: var(--amber-600);
+  accent-color: var(--on-y);
 }
 
-/* ---------- chips / status ---------- */
+/* ---------- chips:黑框貼紙,用填色分狀態 ---------- */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.15rem 0.6rem;
+  padding: 0.05rem 0.6rem;
   border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  color: var(--ink-500);
-  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--outline);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 700;
+  line-height: 1.5;
   white-space: nowrap;
+  text-decoration: none;
+}
+
+.chip .muted {
+  color: inherit;
+  opacity: 0.65;
 }
 
 .chip-warn {
-  background: var(--warn-100);
-  color: var(--warn-600);
-  border-color: transparent;
+  background: var(--warn-fill);
+  color: var(--on-y);
 }
 
 .chip-ok {
-  background: var(--ok-100);
-  color: var(--ok-600);
-  border-color: transparent;
+  background: var(--ok-fill);
+  color: var(--on-y);
 }
 
 .chip-info {
-  background: var(--info-100);
-  color: var(--info-600);
-  border-color: transparent;
+  background: var(--info-fill);
+  color: var(--on-y);
 }
 
 .chip-danger {
-  background: var(--danger-100);
-  color: var(--danger-600);
-  border-color: transparent;
+  background: var(--danger-fill);
+  color: var(--on-y);
 }
 
+/* 已鎖定、不列入:虛線框,退到背景 */
 .chip-locked {
-  background: var(--surface-2);
-  color: var(--ink-400);
+  background: transparent;
+  color: var(--ink-3);
+  border: 1.5px dashed var(--ink-3);
 }
 
 /* ---------- banners ---------- */
@@ -523,35 +636,27 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 0.8rem 1rem;
+  padding: 0.875rem 1rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--line);
-  background: var(--surface-2);
+  background: var(--paper-2);
+  color: var(--ink);
   font-size: 0.9375rem;
 }
 
 .banner-warn {
-  background: var(--warn-100);
-  border-color: transparent;
-  color: var(--warn-600);
+  background: var(--warn-soft);
 }
 
 .banner-info {
-  background: var(--info-100);
-  border-color: transparent;
-  color: var(--info-600);
+  background: var(--info-soft);
 }
 
 .banner-danger {
-  background: var(--danger-100);
-  border-color: transparent;
-  color: var(--danger-600);
+  background: var(--danger-soft);
 }
 
 .banner-ok {
-  background: var(--ok-100);
-  border-color: transparent;
-  color: var(--ok-600);
+  background: var(--ok-soft);
 }
 
 .banner ul {
@@ -559,28 +664,42 @@ a:hover {
   padding-left: 1.1rem;
 }
 
+/* 帶著小幫手的提示:插圖在左、文字在右 */
+.banner-with-mascot {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.banner-with-mascot .mascot {
+  flex: none;
+  width: 3.75rem;
+}
+
 /* ---------- stats ---------- */
 .stats {
   display: flex;
-  gap: 1.25rem;
+  gap: 1.5rem;
   flex-wrap: wrap;
 }
 
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.05rem;
 }
 
 .stat-label {
   font-size: 0.8125rem;
-  color: var(--ink-500);
+  font-weight: 700;
+  color: var(--ink-2);
 }
 
 .stat-value {
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -588,30 +707,39 @@ a:hover {
 .list {
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
 .item {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.25rem 0.75rem;
+  gap: 0.3rem 0.75rem;
   padding: 0.875rem 1rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--paper);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
   color: inherit;
   text-decoration: none;
 }
 
-.item:hover {
-  border-color: var(--line-strong);
-  color: inherit;
+/* 列表交錯換一張紙的顏色(米色 / 冰藍),長列表才不會糊成一片 */
+.list > .item:nth-child(even) {
+  background: var(--ice);
+}
+
+/* 放在有底色的提示裡時,改用白紙才跳得出來 */
+.banner .item,
+.banner .list > .item:nth-child(even) {
+  background: var(--surface);
+}
+
+a.item:hover {
+  box-shadow: inset 0 0 0 1.5px var(--outline);
+  text-decoration: none;
 }
 
 .item-title {
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: 700;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -628,23 +756,23 @@ a:hover {
   align-items: center;
   flex-wrap: wrap;
   font-size: 0.8125rem;
-  color: var(--ink-500);
+  color: var(--ink-2);
   grid-column: 1 / -1;
 }
 
-/* ---------- nav ---------- */
+/* ---------- nav:黃色導覽帶 ---------- */
 .app-nav {
   position: sticky;
   top: 0;
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.5rem max(0.75rem, env(safe-area-inset-left)) 0.5rem
-    max(0.75rem, env(safe-area-inset-right));
-  background: color-mix(in srgb, var(--ground) 88%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--line);
+  gap: 0.125rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+    0.5rem max(0.75rem, env(safe-area-inset-left));
+  background: var(--y);
+  color: var(--on-y);
+  border-radius: 0 0 12px 12px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -653,35 +781,92 @@ a:hover {
   display: none;
 }
 
+.app-nav :focus-visible {
+  outline-color: var(--on-y);
+}
+
+.nav-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+}
+
+.nav-logo svg {
+  width: 2rem;
+  height: 2rem;
+}
+
 .nav-link {
-  padding: 0.4rem 0.7rem;
-  border-radius: var(--radius-pill);
-  color: var(--ink-500);
-  font-size: 0.9375rem;
-  font-weight: 600;
+  position: relative;
+  padding: 0.4rem 0.35rem;
+  color: var(--on-y);
+  font-family: var(--font-display);
+  font-size: 1rem;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .nav-link:hover {
-  background: var(--surface);
-  color: var(--ink-900);
+  text-decoration: none;
 }
 
+/* 目前所在的頁面:底下一條手畫的波浪線 */
+.nav-link[aria-current="page"]::after,
+.nav-link:hover::after {
+  content: "";
+  position: absolute;
+  left: 0.4rem;
+  right: 0.4rem;
+  bottom: 0;
+  height: 7px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 15 1 28 5 T 54 5 T 80 5 T 98 4' fill='none' stroke='%23232323' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+}
+
+.nav-link:hover:not([aria-current="page"])::after {
+  opacity: 0.35;
+}
+
+/* 「上傳」是這個工具唯一的高頻動作:黃色帶子上唯一一塊實心的黑 */
 .nav-cta {
-  padding: 0.4rem 0.9rem;
+  padding: 0.4rem 0.7rem;
   border-radius: var(--radius-pill);
-  background: var(--amber-600);
-  color: #2b1a00;
-  font-size: 0.9375rem;
-  font-weight: 700;
+  background: var(--on-y);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1rem;
   text-decoration: none;
   white-space: nowrap;
 }
 
+/* 帳號入口:白底黑框的圓形頭像 */
+.nav-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-left: 0.25rem;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--on-y);
+  color: var(--on-y);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.nav-avatar:hover {
+  background: var(--y2);
+  text-decoration: none;
+}
+
 .nav-cta:hover {
-  color: #2b1a00;
-  filter: brightness(0.97);
+  background: #000;
+  text-decoration: none;
 }
 
 /* ---------- 吸底動作列 ----------
@@ -694,9 +879,9 @@ a:hover {
   z-index: 20;
   padding: 0.75rem max(1rem, env(safe-area-inset-left))
     calc(0.75rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-right));
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  background: color-mix(in srgb, var(--ground) 94%, transparent);
   backdrop-filter: blur(10px);
-  border-top: 1px solid var(--line);
+  border-top: 2px dotted var(--line-strong);
 }
 
 .actions-bar-inner {
@@ -722,8 +907,8 @@ a:hover {
   width: 100%;
   max-height: 38vh;
   object-fit: contain;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
+  background: var(--paper-2);
+  border: 1.5px solid var(--outline);
   border-radius: var(--radius-field);
 }
 
@@ -741,16 +926,16 @@ a:hover {
 .table th {
   text-align: left;
   font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--ink-500);
+  font-weight: 700;
+  color: var(--ink-2);
   padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1.5px solid var(--outline);
   white-space: nowrap;
 }
 
 .table td {
   padding: 0.6rem;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px dotted var(--line-strong);
   vertical-align: top;
 }
 
@@ -764,25 +949,181 @@ a:hover {
   white-space: nowrap;
 }
 
+/* ---------- 小幫手(一張有臉的收據) ---------- */
+.mascot {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* 打招呼:左手揮兩下。只在載入時動一次,不一直晃 */
+.mascot-arm-wave {
+  transform-origin: 78px 132px;
+  animation: mascot-wave 600ms ease-in-out 300ms 4 alternate;
+}
+
+/* 忙碌中(辨識中):右手的鉛筆一直寫 */
+.mascot-pencil {
+  transform-origin: 190px 150px;
+}
+
+.mascot[data-pose="busy"] .mascot-pencil {
+  animation: mascot-write 500ms ease-in-out infinite alternate;
+}
+
+.mascot[data-pose="busy"] .mascot-arm-wave {
+  animation: none;
+}
+
+@keyframes mascot-wave {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(-16deg);
+  }
+}
+
+@keyframes mascot-write {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(8deg);
+  }
+}
+
+/* ---------- 登入頁:黃框 + 疊在框上的登入卡 ---------- */
+.hero-frame {
+  position: relative;
+  margin: 0 -0.25rem;
+  padding: 1rem 1.25rem 4.5rem;
+  background: var(--y);
+  color: var(--on-y);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.hero-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+}
+
+.hero-logo svg {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* 標題拆成兩段,繞著中間的小幫手:上句靠左、下句靠右 */
+.hero-line {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 8.5vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+}
+
+.hero-line-a {
+  margin-top: 1.25rem;
+}
+
+.hero-line-b {
+  text-align: right;
+}
+
+.hero-stage {
+  width: min(62%, 15rem);
+  margin: -0.5rem auto -1rem;
+}
+
+.hero-doodle {
+  position: absolute;
+  pointer-events: none;
+}
+
+.hero-doodle-coin {
+  width: 3.25rem;
+  right: 1.25rem;
+  top: 4.5rem;
+}
+
+/* 相機放在小幫手的左下方:那一行的標題靠右,左邊剛好空著 */
+.hero-doodle-camera {
+  width: 3.75rem;
+  left: 1rem;
+  top: 15.5rem;
+}
+
+.hero-lead {
+  margin-top: 0.875rem;
+  text-wrap: balance;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+/* 登入卡往上疊進黃框(方案 A 的 dock) */
+.dock {
+  position: relative;
+  z-index: 1;
+  margin: -3.75rem 0.5rem 0;
+  padding: 1.75rem 1.25rem 1.5rem;
+  background: var(--surface);
+  border-radius: 6px;
+  box-shadow: var(--shadow-dock);
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.dock::before {
+  content: "";
+  position: absolute;
+  left: 1.25rem;
+  top: 0;
+  width: 7rem;
+  height: 5px;
+  background: var(--y2);
+}
+
 /* ---------- misc ---------- */
 .empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.6rem;
-  padding: 2rem 1rem;
+  gap: 0.75rem;
+  padding: 1.5rem 1rem 2rem;
   text-align: center;
-  color: var(--ink-500);
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.empty .mascot {
+  width: 9rem;
+}
+
+.empty .mascot,
+.banner-with-mascot .mascot {
+  background: var(--mascot-plate);
+  border-radius: 50%;
 }
 
 .error-text {
-  color: var(--danger-600);
+  color: var(--danger-ink);
   font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .ok-text {
-  color: var(--ok-600);
+  color: var(--ok-ink);
   font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .spinner {
@@ -835,12 +1176,12 @@ a:hover {
 /* details 的觸發列本身要看起來可點 */
 summary {
   cursor: pointer;
-  font-weight: 600;
-  color: var(--ink-700);
+  font-weight: 700;
+  color: var(--ink);
 }
 
 summary::marker {
-  color: var(--amber-600);
+  color: var(--ink);
 }
 
 /* 一次性顯示的產生密碼:要好讀、好選取(使用者得手抄或複製給別人) */
@@ -849,11 +1190,162 @@ summary::marker {
   padding: 0.6rem 0.8rem;
   border-radius: var(--radius-field);
   background: var(--surface);
-  border: 1px dashed var(--line-strong);
-  color: var(--ink-900);
+  border: 2px dotted var(--line-strong);
+  color: var(--ink);
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   user-select: all;
   overflow-wrap: anywhere;
+}
+
+/* 登入頁標題的兩句與中間的插圖都在同一個 h1 裡,各自要獨占一行 */
+.hero-line,
+.hero-stage {
+  display: block;
+}
+
+/* 直接放在頁面上的標籤(例如離線頁的連線狀態)不要被直向 flex 拉成整排 */
+main > .chip {
+  align-self: flex-start;
+}
+
+/* ---------- 每日明細:當日上限 ---------- */
+/* 超過上限的那一天:頂端的黃條換成警示色,捲過去一眼就看得到 */
+.day-card[data-over="true"]::before {
+  background: var(--danger-fill);
+}
+
+/* 從提醒的連結跳過來時,別被黏在上面的導覽帶蓋住 */
+.day-card {
+  scroll-margin-top: 4.5rem;
+}
+
+.day-weekday {
+  margin-left: 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--ink-2);
+}
+
+/* 量條:滿格就是當日上限。用原生 <progress>,長度不必靠內嵌樣式 */
+.meter {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 0.875rem;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.meter::-webkit-progress-bar {
+  background: var(--surface);
+}
+
+.meter::-webkit-progress-value {
+  background: var(--ok-fill);
+}
+
+.meter::-moz-progress-bar {
+  background: var(--ok-fill);
+}
+
+.meter[data-over="true"]::-webkit-progress-value {
+  background: var(--danger-fill);
+}
+
+.meter[data-over="true"]::-moz-progress-bar {
+  background: var(--danger-fill);
+}
+
+.day-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.day-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.625rem 0;
+  border-top: 1px dotted var(--line-strong);
+}
+
+.day-row:last-child {
+  border-bottom: 1px dotted var(--line-strong);
+}
+
+/* 勾選框連同文字一起是手指目標 */
+.day-check {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.day-check input {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: inherit;
+}
+
+.day-check:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.day-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.day-row-main:hover .item-title {
+  text-decoration: underline;
+}
+
+/* 勾了「不列入」:金額劃掉、整列退到背景 */
+.day-row[data-off="true"] .item-title,
+.day-row[data-off="true"] .item-amount {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* 匯出前的「我知道」勾選 */
+.ack {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  padding: 0.75rem;
+  border: 1.5px solid var(--outline);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ack input {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0.1rem 0 0;
+  accent-color: var(--ink);
 }

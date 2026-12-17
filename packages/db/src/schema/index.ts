@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -150,4 +151,25 @@ export const loginAttempts = pgTable(
     index("login_attempts_email_idx").on(t.email, t.attemptedAt),
     index("login_attempts_ip_idx").on(t.ip, t.attemptedAt),
   ],
+);
+
+/**
+ * 整個系統共用的設定,只有一列(`id` 固定是 1,由 CHECK 保證)。
+ *
+ * 目前只有當日上限。它是「公司的規定」而不是個人偏好,所以不掛在 users 上 ——
+ * 單據列表與月結本來就是所有人共用同一份。
+ */
+export const appSettings = pgTable(
+  "app_settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    /**
+     * 當日上限(台幣)。NULL = 不設上限。
+     * 只是提醒,不擋任何動作(規則在 core 的 `summarizeDailySpend`)。
+     */
+    dailyLimit: numeric("daily_limit", { precision: 12, scale: 2 }),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("app_settings_singleton", sql`${t.id} = 1`)],
 );

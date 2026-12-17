@@ -7,7 +7,16 @@ import { requestExport, type ExportActionState } from "./actions";
  * 匯出按鈕。按下去當場產生(ADR-0010),完成後 server action 會重新整理這一頁,
  * 新的批次直接出現在下方紀錄。
  */
-export function ExportForm({ month, count }: { month: string; count: number }) {
+export function ExportForm({
+  month,
+  count,
+  overLimitDays,
+}: {
+  month: string;
+  count: number;
+  /** 這個月超過當日上限的天數;大於 0 時要先勾「我知道」才能匯出 */
+  overLimitDays: number;
+}) {
   const [state, action, pending] = useActionState(requestExport, {} as ExportActionState);
 
   // 零筆時不再重複一次空狀態:頁面上方已經說明「要先確認入帳」。
@@ -23,6 +32,16 @@ export function ExportForm({ month, count }: { month: string; count: number }) {
           將匯出 <strong className="tnum">{month}</strong> 的 <strong>{count}</strong> 筆已確認單據,
           並把它們標記為<strong>已匯出(不可再修改或刪除)</strong>。
         </p>
+      ) : null}
+      {/*
+        上限只是提醒:超過也可以匯出,但匯出是終態,所以要使用者明講「我知道」。
+        伺服器端會再檢查一次這個勾選(見 actions.ts)。
+      */}
+      {count > 0 && overLimitDays > 0 ? (
+        <label className="ack">
+          <input type="checkbox" name="ackOverLimit" required />
+          <span>我知道有 {overLimitDays} 天超過當日上限,仍要照這樣匯出。</span>
+        </label>
       ) : null}
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.done ? (

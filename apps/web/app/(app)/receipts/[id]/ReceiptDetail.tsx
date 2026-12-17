@@ -1,5 +1,6 @@
 "use client";
 
+import { Mascot } from "../../../_components/Mascot";
 import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -114,11 +115,14 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
       ) : null}
 
       {recognizing && !receipt.recognitionStale ? (
-        <p className="banner banner-info">
+        <div className="banner banner-info banner-with-mascot">
+          <Mascot pose="busy" />
           <span>
-            <span className="spinner" aria-hidden="true" /> AI 辨識中…(自動更新,不用重整)
+            <strong>正在讀這張單據…</strong>
+            <br />
+            <span className="small">通常幾秒,慢的時候要一分鐘。可以先離開,好了會自動更新。</span>
           </span>
-        </p>
+        </div>
       ) : null}
 
       {recognizing && receipt.recognitionStale ? (
