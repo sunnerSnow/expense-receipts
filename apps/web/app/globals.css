@@ -767,6 +767,13 @@ a.item:hover {
   overflow-wrap: anywhere;
 }
 
+/* 品項的中文翻譯:接在原文下面,小一號、淡一點,一眼分得出哪個是單據上印的 */
+.item-translation {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+
 .item-amount {
   font-weight: 700;
   font-variant-numeric: tabular-nums;

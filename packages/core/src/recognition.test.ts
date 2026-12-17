@@ -16,6 +16,7 @@ function raw(overrides: Partial<RawRecognition> = {}): RawRecognition {
     invoiceNumber: "AB12345678",
     invoiceDate: "2026-03-08",
     sellerName: "測試文具行",
+    sellerNameZh: "",
     sellerTaxId: "12345675",
     buyerTaxId: COMPANY,
     currency: "TWD",
@@ -358,14 +359,14 @@ describe("normalizeRecognition — 品項明細", () => {
     const v = ok(
       raw({
         items: [
-          { name: "Caffe Latte  Tall", amount: "125.00" },
-          { name: "Croissant", amount: "95" },
+          { name: "Caffe Latte  Tall", translation: "中杯拿鐵", amount: "125.00" },
+          { name: "Croissant", translation: "", amount: "95" },
         ],
       }),
     );
     expect(v.lineItems).toEqual([
-      { name: "Caffe Latte Tall", amount: "125.00" },
-      { name: "Croissant", amount: "95.00" },
+      { name: "Caffe Latte Tall", translation: "中杯拿鐵", amount: "125.00" },
+      { name: "Croissant", translation: null, amount: "95.00" },
     ]);
   });
 
@@ -373,17 +374,24 @@ describe("normalizeRecognition — 品項明細", () => {
     const v = ok(
       raw({
         items: [
-          { name: "計程車資", amount: "看不清" },
-          { name: "  ", amount: "30" },
+          { name: "計程車資", translation: "計程車資", amount: "看不清" },
+          { name: "  ", translation: "某個翻譯", amount: "30" },
         ],
       }),
     );
-    expect(v.lineItems).toEqual([{ name: "計程車資", amount: null }]);
+    // 翻譯跟原文一樣就不留(中文品名被原封不動抄一遍)
+    expect(v.lineItems).toEqual([{ name: "計程車資", translation: null, amount: null }]);
   });
 
   it("折扣列保留負號", () => {
-    const v = ok(raw({ items: [{ name: "會員折扣", amount: "-20" }] }));
-    expect(v.lineItems).toEqual([{ name: "會員折扣", amount: "-20.00" }]);
+    const v = ok(raw({ items: [{ name: "Member discount", translation: "會員折扣", amount: "-20" }] }));
+    expect(v.lineItems).toEqual([
+      { name: "Member discount", translation: "會員折扣", amount: "-20.00" },
+    ]);
+
+    // 模型沒回 translation 欄位也不會壞
+    const legacy = ok({ ...raw(), items: [{ name: "Tea", amount: "30" }] });
+    expect(legacy.lineItems).toEqual([{ name: "Tea", translation: null, amount: "30.00" }]);
   });
 
   it("模型沒回品項、或回的不是陣列,都當成沒有品項", () => {
@@ -394,7 +402,28 @@ describe("normalizeRecognition — 品項明細", () => {
   });
 
   it("超過上限的品項不收", () => {
-    const many = Array.from({ length: 80 }, (_, i) => ({ name: `品項 ${i}`, amount: "1" }));
+    const many = Array.from({ length: 80 }, (_, i) => ({
+      name: `品項 ${i}`,
+      translation: "",
+      amount: "1",
+    }));
     expect(ok(raw({ items: many })).lineItems).toHaveLength(60);
+  });
+});
+
+describe("normalizeRecognition — 賣方名稱的中文", () => {
+  it("外文店名留原文,另外帶中文名稱", () => {
+    const v = ok(raw({ sellerName: "Starbucks Coffee", sellerNameZh: "星巴克" }));
+    expect(v.sellerName).toBe("Starbucks Coffee");
+    expect(v.sellerNameZh).toBe("星巴克");
+  });
+
+  it("店名本來就是中文、模型回空字串或原樣照抄時,不留中文名稱", () => {
+    expect(ok(raw({ sellerNameZh: "" })).sellerNameZh).toBeNull();
+    expect(ok(raw({ sellerName: "測試文具行", sellerNameZh: "測試文具行" })).sellerNameZh).toBeNull();
+  });
+
+  it("沒有店名就沒有中文名稱(不留一個對不上原文的翻譯)", () => {
+    expect(ok(raw({ sellerName: "", sellerNameZh: "星巴克" })).sellerNameZh).toBeNull();
   });
 });

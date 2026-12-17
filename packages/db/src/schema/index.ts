@@ -95,6 +95,8 @@ export const receipts = pgTable(
     invoiceNumber: text("invoice_number"),
     invoiceDate: date("invoice_date"),
     sellerName: text("seller_name"),
+    /** 賣方名稱的繁體中文(AI 辨識翻的,給人看);`seller_name` 保留單據上的原文 */
+    sellerNameZh: text("seller_name_zh"),
     sellerTaxId: text("seller_tax_id"),
     buyerTaxId: text("buyer_tax_id"),
     currency: text("currency").notNull().default("TWD"),
@@ -128,7 +130,9 @@ export const receipts = pgTable(
      * 單據上的品項明細(AI 辨識讀出來的),給人在明細頁核對用。
      * **不進匯出清單** —— 會計要的是一張單據一列。沒有品項或不是 AI 單據時為 NULL。
      */
-    lineItems: jsonb("line_items").$type<{ name: string; amount: string | null }[]>(),
+    lineItems: jsonb("line_items").$type<
+      { name: string; translation?: string | null; amount: string | null }[]
+    >(),
     exportBatchId: uuid("export_batch_id").references(() => exportBatches.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

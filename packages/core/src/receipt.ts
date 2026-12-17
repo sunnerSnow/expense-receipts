@@ -56,7 +56,10 @@ export function taxAmountApplies(docType: ReceiptDocType): boolean {
 
 /** 單據上的一個品項(AI 辨識讀出來的,給人核對用;不進匯出清單) */
 export interface ReceiptLineItem {
+  /** 單據上印的品名(原文) */
   name: string;
+  /** 品名的繁體中文翻譯;原文就是中文、或沒有翻譯時是 null */
+  translation: string | null;
   /** 這個品項的金額(原幣,兩位小數字串);讀不出來是 null */
   amount: string | null;
 }

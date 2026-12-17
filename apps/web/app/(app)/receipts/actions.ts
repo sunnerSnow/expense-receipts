@@ -228,6 +228,7 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   if (taxAmountRaw !== "" && !isValidAmount(taxAmountRaw)) return { error: "稅額格式不正確" };
 
   const buyerTaxId = nullable(formData, "buyerTaxId");
+  const sellerName = nullable(formData, "sellerName");
   const deductibility = assessDeductibility({ docType, buyerTaxId, companyTaxId: env.COMPANY_TAX_ID });
 
   await getDb()
@@ -236,7 +237,9 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
       docType,
       invoiceNumber: nullable(formData, "invoiceNumber"),
       invoiceDate,
-      sellerName: nullable(formData, "sellerName"),
+      sellerName,
+      // 店名被人改過之後,AI 翻的中文名稱對不上了,不留
+      sellerNameZh: sellerName === rec.sellerName ? rec.sellerNameZh : null,
       sellerTaxId: nullable(formData, "sellerTaxId"),
       buyerTaxId,
       amount,

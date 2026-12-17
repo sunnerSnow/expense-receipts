@@ -17,6 +17,7 @@ import {
   DEDUCTIBILITY_LABELS,
   STATUS_CHIP,
   STATUS_LABELS,
+  sellerTitle,
 } from "@/lib/labels";
 
 function currentMonth(): string {
@@ -307,7 +308,7 @@ export default async function ReceiptsPage({
             const rec = r.receipts;
             return (
               <Link key={rec.id} href={`/receipts/${rec.id}`} className="item">
-                <span className="item-title">{rec.sellerName ?? rec.sellerTaxId ?? "(未填賣方)"}</span>
+                <span className="item-title">{sellerTitle(rec, "(未填賣方)")}</span>
                 <span className="item-amount">{formatAmount(rec.amount, rec.currency)}</span>
                 <span className="item-meta">
                   <span className="tnum">{rec.invoiceDate}</span>

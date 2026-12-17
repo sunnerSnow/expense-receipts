@@ -49,3 +49,17 @@ export const DOC_TYPE_GROUP_LABELS: Record<DocTypeGroup, string> = {
   invoice: "發票",
   foreign: "國外單據",
 };
+
+/**
+ * 列表上顯示的賣方:有中文名稱時寫成「原文(中文)」,外文店名才看得懂是哪一家。
+ * 沒有店名時退回統編,再沒有就用 `fallback`。
+ */
+export function sellerTitle(
+  seller: { sellerName: string | null; sellerNameZh: string | null; sellerTaxId?: string | null },
+  fallback: string,
+): string {
+  if (seller.sellerName) {
+    return seller.sellerNameZh ? `${seller.sellerName}(${seller.sellerNameZh})` : seller.sellerName;
+  }
+  return seller.sellerTaxId ?? fallback;
+}

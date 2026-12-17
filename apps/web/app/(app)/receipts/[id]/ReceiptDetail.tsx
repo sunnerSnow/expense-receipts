@@ -42,6 +42,8 @@ export type ReceiptView = {
   invoiceNumber: string | null;
   invoiceDate: string | null;
   sellerName: string | null;
+  /** 賣方名稱的繁體中文(AI 翻的);沒有時是 null */
+  sellerNameZh: string | null;
   sellerTaxId: string | null;
   buyerTaxId: string | null;
   currency: string;
@@ -207,7 +209,10 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
                 {receipt.lineItems.map((item, i) => (
                   // 同一張單據可能有兩列一模一樣的品項,只能用位置當 key(清單不會重排)
                   <tr key={i}>
-                    <td>{item.name}</td>
+                    <td>
+                      {item.name}
+                      {item.translation ? <span className="item-translation">{item.translation}</span> : null}
+                    </td>
                     <td className="num">
                       {/* 折扣列是負數;formatAmount 只處理正數,負號自己加 */}
                       {item.amount === null
@@ -221,7 +226,9 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               </tbody>
             </table>
           </div>
-          <span className="field-hint">AI 從單據上讀出來的,供核對用;匯出清單不會帶這些品項。</span>
+          <span className="field-hint">
+            AI 從單據上讀出來的(外文品名附中文翻譯),供核對用;匯出清單不會帶這些品項。
+          </span>
         </section>
       ) : null}
 
@@ -276,6 +283,9 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               name="sellerName"
               defaultValue={receipt.sellerName ?? ""}
             />
+            {receipt.sellerNameZh ? (
+              <span className="field-hint">中文:{receipt.sellerNameZh}(AI 翻譯,匯出清單用的是上面的原文)</span>
+            ) : null}
           </div>
 
           <div className="grid-2">

@@ -180,6 +180,7 @@ export async function recognizeReceiptJob(deps: {
         invoiceNumber: v.invoiceNumber,
         invoiceDate: v.invoiceDate,
         sellerName: v.sellerName,
+        sellerNameZh: v.sellerNameZh,
         sellerTaxId: v.sellerTaxId,
         buyerTaxId: v.buyerTaxId,
         currency: v.currency,

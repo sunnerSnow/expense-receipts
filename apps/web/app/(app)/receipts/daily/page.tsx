@@ -16,7 +16,7 @@ import {
   todayInTaipei,
 } from "@/lib/date-range";
 import { getDb } from "@/lib/db";
-import { STATUS_CHIP, STATUS_LABELS } from "@/lib/labels";
+import { STATUS_CHIP, STATUS_LABELS, sellerTitle } from "@/lib/labels";
 import { Mascot } from "../../../_components/Mascot";
 import { RangeForm } from "../../../_components/RangeForm";
 import { DayCard, type DayRow } from "./DayCard";
@@ -68,7 +68,7 @@ export default async function DailyPage({
     const list = rowsByDate.get(rec.invoiceDate) ?? [];
     list.push({
       id: rec.id,
-      title: rec.sellerName ?? rec.sellerTaxId ?? "(未填賣方)",
+      title: sellerTitle(rec, "(未填賣方)"),
       amount: rec.amount,
       currency: rec.currency,
       excluded: rec.excludedFromReport,

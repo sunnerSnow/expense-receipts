@@ -132,16 +132,21 @@ export function UploadForm({ categories }: { categories: Category[] }) {
    * 選到的檔案與它的上傳 id。id 在選檔當下產生、重試時沿用 —— 影像鍵值與單據
    * 主鍵都是它,所以「上傳成功但建單失敗後再按一次」不會多出一份。
    */
-  const [picked, setPicked] = useState<{ file: File; id: string } | null>(null);
+  const [picked, setPicked] = useState<{ file: File; id: string; previewUrl: string } | null>(null);
+  // 預覽圖用的 object URL 要自己釋放;用 ref 記住目前那一個,換檔與離開頁面時收掉
+  const previewUrlRef = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
 
-  // 外部資源清理:QR 解碼用的 Web Worker 延後建立(選檔時才需要),離開頁面時收掉
+  // 外部資源清理:QR 解碼用的 Web Worker 延後建立(選檔時才需要),離開頁面時收掉;
+  // 預覽圖的 object URL 也在這裡釋放(它佔著整張照片的記憶體)
   useEffect(() => {
     return () => {
       workerRef.current?.terminate();
       workerRef.current = null;
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
     };
   }, []);
 
@@ -160,12 +165,17 @@ export function UploadForm({ categories }: { categories: Category[] }) {
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     setUploadError(null);
+    // 換了一張(或取消選取):上一張的預覽用不到了
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
     if (!file) {
       setPicked(null);
       setDecoded(null);
       return;
     }
-    setPicked({ file, id: crypto.randomUUID() });
+    const previewUrl = URL.createObjectURL(file);
+    previewUrlRef.current = previewUrl;
+    setPicked({ file, id: crypto.randomUUID(), previewUrl });
     setDecoding(true);
     // 先讓表單可用(預設 AI 辨識),解碼是「有找到才升級成掃碼模式」的加分項。
     // 這樣即使解碼慢或失敗,使用者也不會卡在灰掉的按鈕前。
@@ -245,6 +255,14 @@ export function UploadForm({ categories }: { categories: Category[] }) {
           />
           <span className="field-hint">可以直接拍照,也可以從相簿或檔案選既有照片。</span>
         </div>
+
+        {/*
+          自己畫一張夠大的預覽:送出前就能看出拍糊或選錯張。瀏覽器畫在選檔欄位裡的
+          小縮圖不可靠(iPhone 上常是一塊黑的)。
+        */}
+        {picked ? (
+          <img className="receipt-image" src={picked.previewUrl} alt="已選照片的預覽" />
+        ) : null}
 
         {decoding ? (
           <p className="chip chip-info">

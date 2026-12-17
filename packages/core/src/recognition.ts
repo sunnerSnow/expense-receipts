@@ -27,6 +27,7 @@ export interface RawRecognition {
   invoiceNumber: string;
   invoiceDate: string;
   sellerName: string;
+  sellerNameZh: string;
   sellerTaxId: string;
   buyerTaxId: string;
   currency: string;
@@ -34,7 +35,7 @@ export interface RawRecognition {
   taxAmount: string;
   categoryCode: string;
   summary: string;
-  items: { name: string; amount: string }[];
+  items: { name: string; translation: string; amount: string }[];
 }
 
 /** 正規化後、可直接寫進 receipts 的形狀 */
@@ -43,6 +44,8 @@ export interface NormalizedRecognition {
   invoiceNumber: string | null;
   invoiceDate: string | null;
   sellerName: string | null;
+  /** 賣方名稱的繁體中文;原文就是中文、或沒有翻譯時是 null */
+  sellerNameZh: string | null;
   sellerTaxId: string | null;
   buyerTaxId: string | null;
   currency: string;
@@ -128,6 +131,10 @@ ${cats}
 9. **items 是單據上列出的品項明細**:每一列一個品項,name 照抄單據上的品名(外文就照抄
    外文,不要翻譯),amount 是那一列的金額(純數字;數量大於 1 時填該列的小計)。
    折扣、服務費、稅額這類不是商品的列也照列。單據上沒有列品項就回空陣列 []。
+   translation 是品名的**繁體中文翻譯**(例如 "Caffe Latte Tall" → "中杯拿鐵");
+   品名本來就是中文、或看不懂無法翻譯時回空字串 —— 不要亂猜。
+10. **sellerName 照抄單據上的店名原文**;sellerNameZh 是它的繁體中文名稱:有通用中文名的
+    用通用名(如 "Starbucks" → "星巴克"),沒有就照字面翻譯。店名本來就是中文時回空字串。
 
 ## 國外單據(海外出差)
 遇到非台灣的單據(外文、外幣、如泰國 THB、日本 JPY):
@@ -152,7 +159,11 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       docType: { type: "string", enum: [...RECEIPT_DOC_TYPES], description: "單據類型" },
       invoiceNumber: { type: "string", description: "統一發票號碼,如 AB12345678;無則空字串" },
       invoiceDate: { type: "string", description: "西元 YYYY-MM-DD;判讀不出則空字串" },
-      sellerName: { type: "string", description: "賣方(店家)名稱;無則空字串" },
+      sellerName: { type: "string", description: "賣方(店家)名稱,照抄單據原文;無則空字串" },
+      sellerNameZh: {
+        type: "string",
+        description: "賣方名稱的繁體中文;原文已是中文或無法翻譯則空字串",
+      },
       sellerTaxId: { type: "string", description: "賣方統一編號 8 碼數字;無則空字串" },
       buyerTaxId: { type: "string", description: "買方統一編號 8 碼數字;無則空字串" },
       currency: { type: "string", description: "ISO 4217 幣別代碼,台灣單據為 TWD" },
@@ -171,9 +182,13 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
           type: "object",
           properties: {
             name: { type: "string", description: "品名,照抄單據上的文字" },
+            translation: {
+              type: "string",
+              description: "品名的繁體中文翻譯;原文已是中文或無法翻譯則空字串",
+            },
             amount: { type: "string", description: "該列金額,純數字字串;讀不出則空字串" },
           },
-          required: ["name", "amount"],
+          required: ["name", "translation", "amount"],
         },
       },
     },
@@ -182,6 +197,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       "invoiceNumber",
       "invoiceDate",
       "sellerName",
+      "sellerNameZh",
       "sellerTaxId",
       "buyerTaxId",
       "currency",
@@ -195,6 +211,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       "docType",
       "invoiceDate",
       "sellerName",
+      "sellerNameZh",
       "sellerTaxId",
       "buyerTaxId",
       "invoiceNumber",
@@ -282,6 +299,14 @@ function normalizeForeignDocNumber(raw: string): string | null {
 }
 
 /**
+ * 翻譯:跟原文一樣(模型把中文原封不動抄一遍)就當成沒有翻譯,畫面上不重複顯示。
+ */
+function normalizeTranslation(raw: string, original: string): string | null {
+  const s = raw.replace(/\s+/g, " ").slice(0, 120);
+  return s === "" || s === original ? null : s;
+}
+
+/**
  * 品項明細:只留有品名的列,金額讀不出來就留空(不因為一列讀錯丟掉整張)。
  * 模型沒回或回的不是陣列時當成沒有品項。
  */
@@ -294,11 +319,16 @@ function normalizeLineItems(raw: unknown): ReceiptLineItem[] {
     const row = entry as Record<string, unknown>;
     const name = field(row, "name").replace(/\s+/g, " ").slice(0, 120);
     if (name === "") continue;
+    const translation = normalizeTranslation(field(row, "translation"), name);
     const amountRaw = field(row, "amount");
     // 折扣列是負數:normalizeAmount 只收正數,這裡自己處理正負號
     const negative = /^[-−(]/.test(amountRaw);
     const amount = normalizeAmount(amountRaw.replace(/[-−()]/g, ""));
-    items.push({ name, amount: amount === null ? null : negative ? `-${amount}` : amount });
+    items.push({
+      name,
+      translation,
+      amount: amount === null ? null : negative ? `-${amount}` : amount,
+    });
   }
   return items;
 }
@@ -437,6 +467,8 @@ export function normalizeRecognition(
       invoiceNumber,
       invoiceDate,
       sellerName: sellerNameRaw === "" ? null : sellerNameRaw,
+      sellerNameZh:
+        sellerNameRaw === "" ? null : normalizeTranslation(field(obj, "sellerNameZh"), sellerNameRaw),
       sellerTaxId,
       buyerTaxId,
       currency,
