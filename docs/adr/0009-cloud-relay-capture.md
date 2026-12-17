@@ -1,6 +1,6 @@
 # 0009. 離線拍收據改送雲端中繼站:Cloudflare Worker + KV 暫存,本機開機時拉回
 
-- 狀態:Accepted(延伸 [ADR-0008](0008-offline-capture-queue.md);建單模組的位置由本 ADR 取代)
+- 狀態:Superseded by [0010](0010-cloud-hosting-vercel-neon-r2.md)(主系統搬上雲端後不再需要中繼站)
 - 日期:2026-10-15
 
 ## Context(當時的情境)

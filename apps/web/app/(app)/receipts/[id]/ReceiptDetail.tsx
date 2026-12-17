@@ -23,6 +23,7 @@ import {
   confirmReceipt,
   deleteReceipt,
   retryRecognition,
+  setReportInclusion,
   updateReceipt,
   type ActionState,
 } from "../actions";
@@ -49,6 +50,10 @@ export type ReceiptView = {
   recognitionStatus: RecognitionStatus;
   recognitionError: string | null;
   recognitionWarnings: string[] | null;
+  /** 掛在辨識中太久(執行它的 function 多半已被中止),開放重新辨識 */
+  recognitionStale: boolean;
+  /** 不列入報帳:不算進月統計,月結匯出也不帶走 */
+  excludedFromReport: boolean;
 };
 
 
@@ -61,18 +66,24 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
   const [confirmState, confirmAction, confirming] = useActionState(confirmReceipt, {} as ActionState);
   const [deleteState, deleteAction, deleting] = useActionState(deleteReceipt, {} as ActionState);
   const [retryState, retryAction, retrying] = useActionState(retryRecognition, {} as ActionState);
+  const [includeState, includeAction, including] = useActionState(
+    setReportInclusion,
+    {} as ActionState,
+  );
   const router = useRouter();
 
   const recognizing = receipt.recognitionStatus === "queued";
   const readOnly = receipt.status === "exported" || recognizing;
   const warnings = receipt.recognitionWarnings ?? [];
 
-  // 辨識中的單據自己輪詢:worker 寫回資料庫不會通知瀏覽器,不然使用者得手動重整
+  // 外部系統同步:辨識結果寫回資料庫不會通知瀏覽器,辨識中自己輪詢,不然使用者得
+  // 手動重整。已經判定卡住的就不再輪詢(等使用者按重新辨識)
+  const polling = recognizing && !receipt.recognitionStale;
   useEffect(() => {
-    if (!recognizing) return;
+    if (!polling) return;
     const timer = setInterval(() => router.refresh(), 3000);
     return () => clearInterval(timer);
-  }, [recognizing, router]);
+  }, [polling, router]);
 
   return (
     <>
@@ -92,15 +103,29 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               {DEDUCTIBILITY_LABELS[receipt.deductibility]}
             </span>
           ) : null}
+          {receipt.excludedFromReport ? <span className="chip chip-locked">不列入報帳</span> : null}
         </div>
       </div>
 
-      {recognizing ? (
+      {receipt.excludedFromReport ? (
+        <p className="banner">
+          這張單據<strong>不列入報帳</strong>:不算進月統計,月結匯出也不會帶走。單據與影像都還在。
+        </p>
+      ) : null}
+
+      {recognizing && !receipt.recognitionStale ? (
         <p className="banner banner-info">
           <span>
             <span className="spinner" aria-hidden="true" /> AI 辨識中…(自動更新,不用重整)
           </span>
         </p>
+      ) : null}
+
+      {recognizing && receipt.recognitionStale ? (
+        <div className="banner banner-warn">
+          <strong>辨識好像卡住了</strong>
+          <span>等了幾分鐘還沒有結果。按下面的「重新辨識」再試一次。</span>
+        </div>
       ) : null}
 
       {receipt.recognitionStatus === "failed" && receipt.recognitionError ? (
@@ -286,11 +311,24 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
       {/* 次要動作放內容區;主要動作(確認入帳)在吸底列 */}
       <div className="row">
-        {receipt.source === "ai" && receipt.status === "pending_review" && !recognizing ? (
+        {receipt.source === "ai" &&
+        receipt.status === "pending_review" &&
+        (!recognizing || receipt.recognitionStale) ? (
           <form action={retryAction}>
             <input type="hidden" name="id" value={receipt.id} />
             <button type="submit" className="btn btn-sm" disabled={retrying}>
-              {retrying ? "派送中…" : "重新辨識"}
+              {retrying ? "處理中…" : "重新辨識"}
+            </button>
+          </form>
+        ) : null}
+
+        {/* 已匯出的不可改(鐵律 5);不列入的單據不會被匯出,所以這裡不會出現「已匯出又想排除」 */}
+        {receipt.status !== "exported" ? (
+          <form action={includeAction}>
+            <input type="hidden" name="id" value={receipt.id} />
+            <input type="hidden" name="excluded" value={receipt.excludedFromReport ? "false" : "true"} />
+            <button type="submit" className="btn btn-sm" disabled={including}>
+              {including ? "處理中…" : receipt.excludedFromReport ? "改回列入報帳" : "不列入報帳"}
             </button>
           </form>
         ) : null}
@@ -306,6 +344,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
       </div>
 
       {retryState.error ? <p className="error-text">{retryState.error}</p> : null}
+      {includeState.error ? <p className="error-text">{includeState.error}</p> : null}
       {deleteState.error ? <p className="error-text">{deleteState.error}</p> : null}
       {confirmState.error ? <p className="error-text">{confirmState.error}</p> : null}
 

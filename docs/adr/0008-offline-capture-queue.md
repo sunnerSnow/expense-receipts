@@ -1,6 +1,6 @@
 # 0008. 離線拍收據:IndexedDB 佇列 + 開啟即補送,不用 Background Sync
 
-- 狀態:Accepted(補送目的地多了雲端中繼站、建單模組搬到 `packages/intake`,見 [ADR-0009](0009-cloud-relay-capture.md))
+- 狀態:Accepted(手機佇列仍在用;補送改為直傳儲存空間、中繼站已退役,見 [ADR-0010](0010-cloud-hosting-vercel-neon-r2.md)。文中「電腦沒開」的情境已不存在,佇列現在只服務「手機沒訊號」)
 - 日期:2026-09-21
 
 ## Context(當時的情境)

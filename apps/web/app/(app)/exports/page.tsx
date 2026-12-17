@@ -20,6 +20,9 @@ function monthBounds(month: string): { start: string; next: string } {
   };
 }
 
+// 匯出在 server action 裡當場做完:要讀每一張影像來打包 zip(ADR-0010)
+export const maxDuration = 300;
+
 export default async function ExportsPage({
   searchParams,
 }: {
@@ -29,7 +32,7 @@ export default async function ExportsPage({
   const db = getDb();
 
   /**
-   * 有「已確認、未匯出」單據的月份。
+   * 有「已確認、列入報帳、未匯出」單據的月份(條件與 core 的 isExportable 一致)。
    *
    * 報帳的節奏是事後補上個月的單據,所以預設當月常常是 0 筆 —— 使用者會以為
    * 匯出功能壞了。列出真正可匯出的月份,並用它挑預設值。
@@ -43,6 +46,7 @@ export default async function ExportsPage({
     .where(
       and(
         eq(receipts.status, "confirmed"),
+        eq(receipts.excludedFromReport, false),
         isNull(receipts.exportBatchId),
         isNotNull(receipts.invoiceDate),
       ),
@@ -70,6 +74,7 @@ export default async function ExportsPage({
     .where(
       and(
         eq(receipts.status, "confirmed"),
+        eq(receipts.excludedFromReport, false),
         isNull(receipts.exportBatchId),
         gte(receipts.invoiceDate, start),
         lt(receipts.invoiceDate, next),
@@ -85,6 +90,7 @@ export default async function ExportsPage({
     .where(
       and(
         eq(receipts.status, "pending_review"),
+        eq(receipts.excludedFromReport, false),
         gte(receipts.invoiceDate, start),
         lt(receipts.invoiceDate, next),
       ),
@@ -111,7 +117,7 @@ export default async function ExportsPage({
       <h1>月結匯出</h1>
       <p className="muted small">
         匯出會把該月<strong>已確認</strong>的單據產成 CSV 清單 + 憑證影像 zip,並把它們標記為
-        <strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。待確認的單據不會被帶走。
+        <strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。待確認與「不列入報帳」的單據不會被帶走。
       </p>
 
       {exportableMonths.length > 0 ? (

@@ -1,8 +1,12 @@
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
+import { isRecognitionStale } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { ReceiptDetail } from "./ReceiptDetail";
+
+// 「重新辨識」會在同一次執行裡跑 AI 辨識(after),含重試最壞約 278 秒
+export const maxDuration = 300;
 
 export default async function ReceiptDetailPage({
   params,
@@ -45,6 +49,9 @@ export default async function ReceiptDetailPage({
         recognitionStatus: rec.recognitionStatus,
         recognitionError: rec.recognitionError,
         recognitionWarnings: rec.recognitionWarnings ?? null,
+        recognitionStale:
+          rec.recognitionStatus === "queued" && isRecognitionStale(rec.updatedAt, new Date()),
+        excludedFromReport: rec.excludedFromReport,
       }}
     />
   );

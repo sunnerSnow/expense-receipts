@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import {
   formatAmount,
   isEInvoiceLeftQr,
@@ -10,6 +10,7 @@ import {
 import type { QrDecodeResponse } from "./qr-worker";
 import { MANUAL_DOC_TYPES } from "@/lib/labels";
 import { DOC_TYPE_LABELS } from "@/lib/labels";
+import { uploadImage } from "@/lib/upload-client";
 import { createReceipt, type ActionState } from "../actions";
 
 type Category = { id: string; name: string };
@@ -127,10 +128,16 @@ export function UploadForm({ categories }: { categories: Category[] }) {
   const [decoded, setDecoded] = useState<Decoded>(null);
   const [decoding, setDecoding] = useState(false);
   const [fallback, setFallback] = useState<Fallback>("ai");
-  const fileRef = useRef<HTMLInputElement>(null);
+  /**
+   * 選到的檔案與它的上傳 id。id 在選檔當下產生、重試時沿用 —— 影像鍵值與單據
+   * 主鍵都是它,所以「上傳成功但建單失敗後再按一次」不會多出一份。
+   */
+  const [picked, setPicked] = useState<{ file: File; id: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
 
-  // worker 延後建立(選檔時才需要),離開頁面時收掉
+  // 外部資源清理:QR 解碼用的 Web Worker 延後建立(選檔時才需要),離開頁面時收掉
   useEffect(() => {
     return () => {
       workerRef.current?.terminate();
@@ -152,10 +159,13 @@ export function UploadForm({ categories }: { categories: Category[] }) {
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    setUploadError(null);
     if (!file) {
+      setPicked(null);
       setDecoded(null);
       return;
     }
+    setPicked({ file, id: crypto.randomUUID() });
     setDecoding(true);
     // 先讓表單可用(預設 AI 辨識),解碼是「有找到才升級成掃碼模式」的加分項。
     // 這樣即使解碼慢或失敗,使用者也不會卡在灰掉的按鈕前。
@@ -185,8 +195,37 @@ export function UploadForm({ categories }: { categories: Category[] }) {
     }
   }
 
+  /**
+   * 送出:先把照片直傳到儲存空間,再把欄位交給 server action 建單(ADR-0010)。
+   * 照片不放進表單 —— 它不經過伺服器。
+   */
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!picked || uploading || pending) return;
+    const formData = new FormData(e.currentTarget);
+    const mimeType = picked.file.type || "image/jpeg";
+
+    setUploading(true);
+    setUploadError(null);
+    try {
+      // duplicate = 這個 id 已經建過單據;照樣呼叫 action,它會把人帶到那一筆
+      await uploadImage(picked.id, picked.file, mimeType);
+    } catch (err) {
+      setUploadError(`照片上傳失敗:${(err as Error)?.message ?? "未知錯誤"}。請再試一次`);
+      setUploading(false);
+      return;
+    }
+    setUploading(false);
+
+    formData.set("imageId", picked.id);
+    formData.set("imageType", mimeType);
+    startTransition(() => formAction(formData));
+  }
+
+  const busy = uploading || pending;
+
   return (
-    <form action={formAction} className="stack">
+    <form onSubmit={onSubmit} className="stack">
       <div className="card">
         <div className="field">
           <label htmlFor="image">單據影像</label>
@@ -195,12 +234,11 @@ export function UploadForm({ categories }: { categories: Category[] }) {
             「照片圖庫」。不加的話系統會跳選單,拍照與選相簿都在裡面 ——
             出差時常是先把收據拍在相機裡,回來再一批一批選檔上傳。
           */}
+          {/* 沒有 name:照片不進表單資料,由 onSubmit 直傳儲存空間 */}
           <input
-            ref={fileRef}
             id="image"
             className="input"
             type="file"
-            name="image"
             accept="image/*"
             required
             onChange={onFileChange}
@@ -243,7 +281,7 @@ export function UploadForm({ categories }: { categories: Category[] }) {
                 <span className="chip chip-warn">結果需人工確認</span>
               </div>
               <p className="small muted">
-                上傳後由背景程序辨識日期、店家、金額、稅額與分類。完成後這張單據會停在「待確認」,
+                上傳後由 AI 辨識日期、店家、金額、稅額與分類。完成後這張單據會停在「待確認」,
                 你核對金額再入帳。通常幾秒內完成。
               </p>
               <div className="field">
@@ -356,6 +394,7 @@ export function UploadForm({ categories }: { categories: Category[] }) {
         <QrFieldset invoice={decoded.invoice} categories={categories} />
       )}
 
+      {uploadError ? <p className="error-text">{uploadError}</p> : null}
       {state.error ? <p className="error-text">{state.error}</p> : null}
 
       {/*
@@ -367,11 +406,11 @@ export function UploadForm({ categories }: { categories: Category[] }) {
           <button
             type="submit"
             className="btn btn-primary btn-block"
-            disabled={pending || decoding || decoded === null}
+            disabled={busy || decoding || decoded === null}
           >
-            {pending ? (
+            {busy ? (
               <>
-                <span className="spinner" aria-hidden="true" /> 儲存中…
+                <span className="spinner" aria-hidden="true" /> {uploading ? "上傳照片中…" : "儲存中…"}
               </>
             ) : decoding ? (
               "檢查條碼中…"

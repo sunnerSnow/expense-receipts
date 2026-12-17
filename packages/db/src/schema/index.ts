@@ -94,7 +94,13 @@ export const receipts = pgTable(
     deductibility: text("deductibility", { enum: ["deductible", "expense_only", "review"] }),
     categoryId: uuid("category_id").references(() => categories.id),
     note: text("note"),
-    /** AI 辨識工作狀態(見 core 的 RECOGNITION_STATUSES);非 AI 單據為 none */
+    /**
+     * 不列入報帳:單據與影像留著,但不算進月統計、月結匯出也不帶走。
+     * 與 `status` 狀態機無關,可來回切換;已匯出的不可改(規則在 core 的
+     * `canChangeReportInclusion` / `isExportable`)。
+     */
+    excludedFromReport: boolean("excluded_from_report").notNull().default(false),
+    /** AI 辨識狀態(見 core 的 RECOGNITION_STATUSES);非 AI 單據為 none */
     recognitionStatus: text("recognition_status", {
       enum: ["none", "queued", "succeeded", "failed"],
     })
@@ -120,5 +126,28 @@ export const receipts = pgTable(
     index("receipts_status_idx").on(t.status),
     index("receipts_invoice_date_idx").on(t.invoiceDate),
     index("receipts_category_idx").on(t.categoryId),
+  ],
+);
+
+/**
+ * 登入失敗紀錄,給登入次數限制用(判斷規則在 core 的 `assessLoginThrottle`)。
+ *
+ * 存資料庫而不是記憶體:web 跑在 serverless 上,每個實例各有各的記憶體。
+ * 不論帳號存不存在都記錄,所以 `email` 不是外鍵 —— 這張表不能用來判斷
+ * 哪些 email 有帳號。舊紀錄在每次登入嘗試時順手清掉。
+ */
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** 使用者輸入的 email(小寫、去空白後) */
+    email: text("email").notNull(),
+    /** 來源 IP;取不到時為 null */
+    ip: text("ip"),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("login_attempts_email_idx").on(t.email, t.attemptedAt),
+    index("login_attempts_ip_idx").on(t.ip, t.attemptedAt),
   ],
 );

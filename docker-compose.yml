@@ -1,7 +1,10 @@
-# 三個服務全部在這裡:資料庫、網頁、背景工作。
+# 本機模式:資料庫 + 網頁,檔案存本機磁碟。給開發與自架用。
 #
-# 換機器只要:裝 Docker → clone → 放回 .env/uploads/exports → docker compose up -d
-# 不需要 Node、pnpm、build,也不需要 Windows 工作排程(見 docs/operations.md)。
+# 正式環境在雲端(Vercel + Neon + Cloudflare R2,見 ADR-0010 與 docs/operations.md),
+# 不需要這份 compose。這裡跑的是同一份程式,差別只在環境變數:
+# 沒設 R2_* 就用磁碟,DATABASE_URL 指向下面這個容器。
+#
+# 自架只要:裝 Docker → clone → 放回 .env/uploads/exports → docker compose up -d
 #
 # 資料庫內容不靠 volume 搬家 —— 用 pg_dump 匯出成 SQL 檔(見移機章節)。
 # 理由:volume 是綁機器的,而執行中的 Postgres 資料目錄不能直接複製。
@@ -19,8 +22,8 @@ services:
       POSTGRES_DB: expense_receipts
     ports:
       # host 5433,避免與 booking-crm 的 5432 衝突。
-      # 這個 port 只是為了讓宿主的 pnpm db:studio / psql 連得到;
-      # web 與 worker 走 compose 內部網路的 db:5432,不經過它。
+      # 這個 port 只是為了讓宿主的 pnpm dev / db:studio / psql 連得到;
+      # web 容器走 compose 內部網路的 db:5432,不經過它。
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -36,38 +39,25 @@ services:
       dockerfile: apps/web/Dockerfile
     container_name: expense-receipts-web
     restart: unless-stopped
-    # .env 提供 SESSION_SECRET / GEMINI_API_KEY / COMPANY_TAX_ID
+    # .env 提供 SESSION_SECRET / GEMINI_API_KEY / GEMINI_MODEL / COMPANY_TAX_ID
     env_file: .env
     environment:
       # 覆寫 .env 裡給宿主用的值:容器內走內部網路與掛載點
       DATABASE_URL: postgresql://app:app@db:5432/expense_receipts
       UPLOAD_DIR: /data/uploads
       EXPORT_DIR: /data/exports
+      # 本機模式一律用磁碟:就算 .env 裡填了 R2(為了跑 storage:push),這裡也清掉,
+      # 免得本機容器寫進正式環境的 bucket
+      R2_ACCOUNT_ID: ""
+      R2_ACCESS_KEY_ID: ""
+      R2_SECRET_ACCESS_KEY: ""
+      R2_BUCKET: ""
     volumes:
       # 憑證影像與匯出檔留在宿主的專案目錄底下,容器砍掉重建也不會掉
       - ./uploads:/data/uploads
       - ./exports:/data/exports
     ports:
       - "3000:3000"
-    depends_on:
-      db:
-        condition: service_healthy
-
-  worker:
-    build:
-      context: .
-      dockerfile: apps/worker/Dockerfile
-    container_name: expense-receipts-worker
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql://app:app@db:5432/expense_receipts
-      UPLOAD_DIR: /data/uploads
-      EXPORT_DIR: /data/exports
-    volumes:
-      # 必須與 web 指向同一處,否則「上傳得到、辨識讀不到」
-      - ./uploads:/data/uploads
-      - ./exports:/data/exports
     depends_on:
       db:
         condition: service_healthy

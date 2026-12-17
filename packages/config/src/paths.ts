@@ -8,9 +8,9 @@ const ROOT_MARKER = "pnpm-workspace.yaml";
 /**
  * 把相對路徑解析成「以 monorepo 根目錄為基準」的絕對路徑。
  *
- * 動機:web 與 worker 的 cwd 不同(apps/web vs apps/worker),同一個
- * `UPLOAD_DIR=./uploads` 會指到兩個不同資料夾 —— 結果就是「web 上傳得到、
- * worker 辨識時讀不到影像」這種難查的錯。統一以根目錄為基準就沒這問題。
+ * 動機:pnpm --filter 會把 cwd 換成各 package 的目錄(apps/web、packages/storage…),
+ * 同一個 `UPLOAD_DIR=./uploads` 會指到不同資料夾 —— 結果就是「web 上傳得到、
+ * 搬遷指令稿卻找不到檔案」這種難查的錯。統一以根目錄為基準就沒這問題。
  *
  * 絕對路徑原樣回傳(部署時建議直接給絕對路徑或掛載點)。
  */

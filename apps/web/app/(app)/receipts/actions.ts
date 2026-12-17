@@ -1,15 +1,17 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
+import { IntakeRejectedError, findUploadedImage } from "@expense-receipts/intake";
 import {
   amountToCents,
   assessDeductibility,
+  canChangeReportInclusion,
   canTransitionStatus,
+  checkCaptureUpload,
+  isRecognitionStale,
   isValidAmount,
   RECEIPT_DOC_TYPES,
   type ReceiptDocType,
@@ -17,8 +19,8 @@ import {
 import { getDb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
-import { sendRecognizeJob } from "@/lib/queue";
-import { createAiReceiptRecord, saveReceiptImage } from "@/lib/receipt-intake";
+import { createAiReceiptRecord, receiptExists, startRecognition } from "@/lib/receipt-intake";
+import { getStores } from "@/lib/storage";
 
 export type ActionState = { error?: string };
 
@@ -39,19 +41,27 @@ function isDocType(v: string): v is ReceiptDocType {
 }
 
 /**
- * 建立單據。
+ * 建立單據。影像已經由瀏覽器直傳到儲存空間(見 /api/uploads,ADR-0010),
+ * 表單只帶 `imageId` 與 `imageType`。
+ *
  * - source='qr':電子發票掃碼,資料 100% 準確 → 直接 confirmed
  * - source='manual':人工輸入,由上傳者當場核對 → confirmed
- * - source='ai':只存影像與派工,欄位由 worker 辨識後回填 → 一律 pending_review(鐵律 3)
+ * - source='ai':只建空殼並開始辨識,欄位辨識後回填 → 一律 pending_review(鐵律 3)
  */
 export async function createReceipt(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
 
-  const image = formData.get("image");
-  if (!(image instanceof File) || image.size === 0) return { error: "請選擇單據影像" };
+  // 單據 id 就是上傳時用的 id:影像鍵值是由它決定的
+  const id = str(formData, "imageId").toLowerCase();
+  const mimeType = str(formData, "imageType");
+  // 大小在下面向儲存空間查實際值,這裡只驗 id 與格式
+  const check = checkCaptureUpload({ id, mimeType, size: 1 });
+  if (!check.ok) return { error: id === "" ? "請選擇單據影像" : check.error };
+  // 重複送出(連點、上一頁再送):那筆已經建好了,直接帶過去
+  if (await receiptExists(id)) redirect(`/receipts/${id}`);
 
   const sourceRaw = str(formData, "source");
-  if (sourceRaw === "ai") return createAiReceipt(user.id, image, formData);
+  if (sourceRaw === "ai") return createAiReceipt(user.id, id, mimeType, formData);
 
   const source = sourceRaw === "qr" ? "qr" : "manual";
   const docType = source === "qr" ? "einvoice" : str(formData, "docType");
@@ -75,8 +85,9 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
     companyTaxId: env.COMPANY_TAX_ID,
   });
 
-  const id = randomUUID();
-  const filePath = await saveReceiptImage(image, id, image.type);
+  // 沒有影像就不建單:單據不能沒有憑證
+  const image = await findUploadedImage(getStores().uploads, id, mimeType);
+  if (!image.ok) return { error: image.error };
 
   const rawDataRaw = str(formData, "rawData");
   let rawData: unknown = null;
@@ -106,7 +117,7 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
     deductibility,
     categoryId: nullable(formData, "categoryId"),
     note: nullable(formData, "note"),
-    imagePath: filePath,
+    imagePath: image.key,
     rawData,
   });
 
@@ -115,26 +126,36 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
 
 /**
  * AI 辨識路徑。實作在 `@expense-receipts/intake`(經 lib/receipt-intake 接線),
- * 與離線佇列的補送端點、worker 的中繼拉回共用同一份
+ * 與離線佇列的建單端點共用同一份
  */
 async function createAiReceipt(
   uploaderId: string,
-  image: File,
+  id: string,
+  mimeType: string,
   formData: FormData,
 ): Promise<ActionState> {
-  const id = randomUUID();
-  await createAiReceiptRecord({
-    id,
-    uploaderId,
-    image,
-    mimeType: image.type,
-    categoryId: nullable(formData, "categoryId"),
-    note: nullable(formData, "note"),
-  });
+  try {
+    await createAiReceiptRecord({
+      id,
+      uploaderId,
+      mimeType,
+      categoryId: nullable(formData, "categoryId"),
+      note: nullable(formData, "note"),
+    });
+  } catch (err) {
+    if (err instanceof IntakeRejectedError) return { error: err.message };
+    throw err;
+  }
   redirect(`/receipts/${id}`);
 }
 
-/** 重新派送辨識(辨識失敗或結果不理想時用) */
+/**
+ * 重新辨識(辨識失敗、結果不理想,或卡在辨識中太久時用)。
+ *
+ * 辨識中的單據平常不給重送,免得同一張被辨識兩次;但掛太久代表執行它的
+ * function 已經被平台中止了(見 core 的 `isRecognitionStale`),這時要放行,
+ * 否則單據會永遠停在「辨識中」。
+ */
 export async function retryRecognition(
   _prev: ActionState,
   formData: FormData,
@@ -145,23 +166,17 @@ export async function retryRecognition(
   if (!rec) return { error: "找不到單據" };
   if (rec.source !== "ai") return { error: "只有 AI 辨識的單據可以重新辨識" };
   if (rec.status !== "pending_review") return { error: "已確認的單據不再重新辨識" };
-  if (rec.recognitionStatus === "queued") return { error: "辨識中,請稍候" };
+  if (rec.recognitionStatus === "queued" && !isRecognitionStale(rec.updatedAt, new Date())) {
+    return { error: "辨識中,請稍候" };
+  }
 
   await getDb()
     .update(receipts)
+    // updatedAt 一定要更新:它是「什麼時候開始辨識」的依據,逾時判定靠它
     .set({ recognitionStatus: "queued", recognitionError: null, updatedAt: new Date() })
     .where(eq(receipts.id, id));
 
-  try {
-    await sendRecognizeJob({ receiptId: id });
-  } catch (err) {
-    const message = `辨識工作派送失敗:${(err as Error)?.message ?? "未知錯誤"}`;
-    await getDb()
-      .update(receipts)
-      .set({ recognitionStatus: "failed", recognitionError: message })
-      .where(eq(receipts.id, id));
-    return { error: message };
-  }
+  startRecognition(id);
 
   revalidatePath(`/receipts/${id}`);
   redirect(`/receipts/${id}`);
@@ -179,7 +194,7 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   const rec = await loadReceipt(id);
   if (!rec) return { error: "找不到單據" };
   if (rec.status === "exported") return { error: "已匯出的單據不可修改" };
-  // 辨識中就編輯,worker 回填時會蓋掉你剛打的字
+  // 辨識中就編輯,AI 回填時會蓋掉你剛打的字
   if (rec.recognitionStatus === "queued") return { error: "AI 辨識中,請稍候再編輯" };
 
   const docType = str(formData, "docType");
@@ -254,4 +269,33 @@ export async function deleteReceipt(_prev: ActionState, formData: FormData): Pro
 
   await getDb().delete(receipts).where(eq(receipts.id, id));
   redirect("/receipts");
+}
+
+/**
+ * 切換「不列入報帳」。與狀態機無關:不動 `status`,可以來回切換;
+ * 已匯出的不可改(鐵律 5,規則在 core 的 `canChangeReportInclusion`)。
+ */
+export async function setReportInclusion(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireUser();
+  const id = str(formData, "id");
+  const excluded = str(formData, "excluded") === "true";
+  const rec = await loadReceipt(id);
+  if (!rec) return { error: "找不到單據" };
+  if (!canChangeReportInclusion(rec.status)) return { error: "已匯出的單據不可修改" };
+
+  // 條件再帶一次「還沒匯出」:上面檢查完到這裡之間,月結匯出可能剛好把它帶走(鐵律 5)
+  const updated = await getDb()
+    .update(receipts)
+    .set({ excludedFromReport: excluded, updatedAt: new Date() })
+    .where(and(eq(receipts.id, id), ne(receipts.status, "exported")))
+    .returning({ id: receipts.id });
+  if (updated.length === 0) return { error: "已匯出的單據不可修改" };
+
+  revalidatePath(`/receipts/${id}`);
+  revalidatePath("/receipts");
+  revalidatePath("/exports");
+  redirect(`/receipts/${id}`);
 }

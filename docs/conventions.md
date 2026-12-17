@@ -6,32 +6,43 @@ ADR 記歷史,這裡記「現在怎麼寫」。慣例成形時更新。
 
 - 業務邏輯(判斷、轉換、計算)寫在 `packages/core`,一律純函式 + 單元測試
 - `apps/web` 的 route handler / server action 只做:取資料 → 呼叫 core → 寫資料
-- `apps/worker` 同理:收 job → 取資料 → 呼叫 core(與外部 API)→ 寫資料
-- 佇列名稱與 payload 型別只用 `@expense-receipts/queue`(web send / worker work
-  共用同一份契約;apps 之間不得互相 import)
+- 沒有常駐的背景程序(ADR-0010):AI 辨識在回應送出後用 `after()` 執行
+  (`lib/receipt-intake.ts` 的 `startRecognition`),月結匯出在 server action 裡當場做完。
+  **會呼叫 `after()` 或做長時間工作的頁面與路由要設 `maxDuration`**,否則平台預設的
+  執行時間可能不夠
+- `after()` 裡的工作**不得丟例外**:回應已經送出,沒有人會接。任何失敗都要落成
+  資料庫裡的狀態與一句人看得懂的原因(見 `runRecognition`)
 
 ## 1b. 外部 AI 供應商
 
-- 供應商呼叫封在 `apps/worker/src/recognizer/`,實作 `ReceiptRecognizer` 介面;
+- 供應商呼叫封在 `apps/web/lib/recognizer/`,實作 `ReceiptRecognizer` 介面;
   換供應商只改 `createRecognizer()`(見 ADR-0004)
 - 提示詞、輸出 JSON Schema、回傳驗證一律在 `packages/core`(純函式 + 測試),
   不寫在 adapter 裡 —— 換供應商不該讓台灣單據的驗證規則跟著重寫
 - 供應商錯誤只往外傳 `error.message`,不整包拋出(避免金鑰/影像進 log)
 - 可重試(限流、逾時、5xx)與確定性失敗要分開:前者丟
-  `TransientRecognitionError` 交給 pg-boss 退避重試,後者直接寫
-  `recognition_status='failed'` 交人工
+  `TransientRecognitionError`,由 `runRecognition` 在同一次執行內退避重試,用盡才寫
+  `failed`;後者直接寫 `recognition_status='failed'` 交人工
+- 對供應商的呼叫**一定要設逾時**:辨識跑在有執行時間上限的 function 裡,一次掛住的
+  呼叫會把重試的時間全部吃掉。重試次數、間隔、逾時三個數字加起來要小於 `maxDuration`
+- 掛在 `queued` 超過 `RECOGNITION_STALE_AFTER_MS` 視為孤兒(function 被平台中止),
+  開放「重新辨識」。判斷只走 core 的 `isRecognitionStale`;進入 `queued` 時一定要更新
+  `updated_at`,逾時判定靠它
 
 ## 2. 環境變數
 
 - 禁止裸 `process.env.X`;一律經 `@expense-receipts/config` 的 `parseEnv`
-- 各 app 定義自己的 env schema(web 在 `lib/env.ts`、worker 在 `src/env.ts`)
+- 各 app / 指令稿定義自己的 env schema(web 在 `lib/env.ts`)
 - 新增變數時同步更新 `.env.example`(含註解說明用途與哪個 Phase 需要)
 - `.env` 只有 monorepo 根目錄一份;root 的 npm scripts 用 `dotenv -e .env --`
   注入(pnpm --filter 會把 cwd 換成 package 目錄,Next/tsx 不會自己往上找)。
   **`build` 也要包** —— `next build` 的 collect page data 階段會真的執行
   server 模組,少了環境變數會在這一步失敗(踩過一次)
-- 路徑類變數(如 `UPLOAD_DIR`)用 `resolveFromRepoRoot()` 解析:web 與 worker
-  的 cwd 不同,相對路徑會指到不同資料夾
+- 路徑類變數(如 `UPLOAD_DIR`)用 `resolveFromRepoRoot()` 解析:pnpm --filter 會把
+  cwd 換成 package 目錄,相對路徑會指到不同資料夾
+- **成組的變數要嘛全設、要嘛全留空**(R2 的四個):在 schema 的 `superRefine` 擋下
+  「只設一半」。只設一半最危險的結果是靜默退回另一種模式(存到不持久的磁碟)
+- 雲端部署不讀 `.env`:同名變數設在 Vercel 的 Environment Variables
 - `COMPANY_TAX_ID` 是選填(留空 = 不做扣抵比對);env 層把空字串正規化成 `null`,
   下游只判斷一種「沒有值」
 - 不要用 `z.string().default(...)`:在目前的 zod 版本經 `parseEnv` 後型別會變成
@@ -55,10 +66,13 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 
 ## 4b. 不可逆操作
 
-- 會把資料推進終態的操作(目前只有月結匯出)一律走 worker + 資料庫交易,
-  不在 server action 裡邊做邊回應
-- 產出檔案先寫入磁碟,成功後才 INSERT 紀錄 —— 讓「紀錄存在」等於「檔案存在」
-- 對外提供檔案下載時,路徑一律取自 DB 並驗證落在設定的目錄內(防路徑逃逸)
+- 會把資料推進終態的操作(目前只有月結匯出)一律用資料庫交易包住狀態轉換,
+  並以「更新筆數是否等於預期」當成併發保護(`lib/generate-export.ts`)
+- 產出檔案先寫入儲存空間,成功後才 INSERT 紀錄 —— 讓「紀錄存在」等於「檔案存在」
+- 每一批匯出檔放在自己的資料夾(鍵值含隨機字串):同一個月可以匯出不只一次,
+  鍵值只用年月會蓋掉前一批的檔案,而批次紀錄改不了
+- 匯出少一張憑證就**整批失敗**,不要跳過:匯出後單據鎖成 exported,事後補不回來
+- 對外提供檔案下載時,位置一律取自 DB、經 `FileStore` 讀取(它會擋路徑逃逸)
 - UI 上要明確寫出「此操作不可逆」與影響筆數
 
 ## 4c. 認證
@@ -104,7 +118,7 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 ## 7. 測試
 
 - core 的公開函式必有 vitest 單元測試,測試檔與原始碼同目錄(`*.test.ts`)
-- 跑 `pnpm test` = 全 workspace(core、auth、intake、relay、worker 有測試腳本)
+- 跑 `pnpm test` = 全 workspace(core、auth、intake、storage 有測試腳本)
 - **`pnpm build` 綠不代表 `pnpm dev` 能跑**:dev 會多編一份 edge runtime 的
   `instrumentation`,production build 不會。動到 `lib/env.ts`、`instrumentation.ts`
   或 `packages/config` 時,一定要真的起一次 `pnpm dev` 並開 `/login` 確認 200
@@ -183,69 +197,91 @@ chrome --headless=new --remote-debugging-port=9222 about:blank
 要驗得用 Docker 跑的正式環境。檔案選取用 CDP 的 `DOM.setFileInputFiles`,
 React 受控的 input 要用原生 setter + `input` 事件才會更新 state。
 要驗會寫資料的流程時,在同一個 Postgres 容器另開測試資料庫(`createdb`),
-web/worker 用環境變數指過去,測完 `dropdb` —— 不要拿真正的單據資料庫測
+web 用環境變數指過去,測完 `dropdb` —— 不要拿真正的單據資料庫測
 
 ## 7g. 離線與連線判斷
 
 - **不要用 `navigator.onLine` 判斷「送不送得出去」**。它只說裝置有沒有網路介面;
-  這個系統最常見的離線情境是「手機有 4G、但辦公室電腦沒開」,那時它是 `true`。
+  連著還沒過登入頁的 Wi-Fi、訊號只剩一格送不出去的時候,它都是 `true`。
   一律用 `isServerReachable()`(`lib/offline-queue.ts`,打 `/api/ping`)
 - 離線佇列存 IndexedDB(照片是 Blob,localStorage 放不下),見 ADR-0008
 - **補送一定要冪等**:客戶端存檔時就產生 UUID 當 id,伺服器收到重複的回
   `duplicate`。行動網路上「伺服器寫入了但回應沒回到手機」一定會發生,
   少了這層就會出現重複的報帳憑證
 - 建立 AI 單據只走 `packages/intake`(web 經 `lib/receipt-intake.ts` 接線),
-  上傳頁、補送端點、worker 的中繼拉回三條路共用 —— 多份實作遲早有一邊違反鐵律 3。
-  DB 連線、影像目錄、派工函式由呼叫端注入
+  上傳頁與離線建單端點共用 —— 多份實作遲早有一邊違反鐵律 3。
+  DB 連線、儲存空間、「開始辨識」由呼叫端注入
+- **手機佇列的刪除條件只有一個**:伺服器明確回應收到。存檔一律先進 IndexedDB,
+  不要寫「直接上傳、失敗才進佇列」的分支
+- 手機送出後怎麼處理一律走 core 的 `classifyUploadResponse`:送達才刪;401 與
+  5xx/限流/逾時**整輪停下、不標失敗**(不是照片的錯);其他 4xx 才標成失敗讓使用者處理
 - service worker(`public/sw.js`)**只讓 `/receipts/new/offline` 一頁離線可用**。
   其他頁面是登入後的伺服器渲染內容,快取起來有隱私疑慮,也會讓人看到過期資料
 - **service worker 的 `install` 絕對不能 reject**:一旦失敗整個 SW 會被丟棄、
   註冊消失,連 runtime 快取都沒了。precache 是加分項,要 `.catch()` 掉。
   踩過一次(測試環境的 CacheStorage 壞掉,查了一輪才發現)
 
-## 7h. 雲端中繼站(ADR-0009)
+## 7h. 檔案儲存與直傳(ADR-0010)
 
-- **中繼站只收件、交件**:不辨識、不碰資料庫、不放 Gemini 金鑰。單據一律在本機
-  經共用建單流程建立
-- **本機拉,中繼站不推**:本機只需要出站連線,不為中繼站開任何公網入口
-- **中繼站的件要等本機落地才刪**:建單成功(或該 UUID 已存在)之後才 `DELETE`。
-  本機存好之前,中繼站那份是這張憑證唯一的副本(鐵律 6)
-- **手機佇列的刪除條件只有一個**:目的地(本機或中繼站)明確回應收到。
-  存檔一律先進 IndexedDB,不要寫「直接上傳、失敗才進佇列」的分支
-- **兩把鑰匙不混用**:手機用 `RELAY_SECRET` 簽的上傳憑證(只能上傳),
-  worker 用 `RELAY_PULL_TOKEN`(只能列出/取件/刪除)。**不得共用 `SESSION_SECRET`**
-- 中繼站以**憑證裡的 userId** 當 uploader,不信任請求本文帶的身分
-- 憑證的簽章/驗章只有一份:`@expense-receipts/auth/relay-credential`,只用 WebCrypto
-  (web 的 Node 與 Cloudflare Worker 都要能跑)。**要從這個子路徑 import**,
-  從 `@expense-receipts/auth` 根目錄 import 會連帶拉進 scrypt 用的 `node:crypto`
-- `RELAY_URL` 沒設 = 功能關閉,行為必須與 ADR-0008 完全相同
-- worker 拉取:啟動時一次、之後每 5 分鐘(每天 288 次 list,在 KV 免費額度內),
-  上一輪沒跑完就跳過。看不懂或建不起來的件**留在中繼站**、每輪記一次警告,
-  絕不為了清乾淨而刪(那是憑證唯一的副本)
-- 手機送出後怎麼處理一律走 core 的 `classifyUploadResponse`(本機與中繼站同一套):
-  送達才刪;401 與 5xx/限流/逾時**整輪停下、不標失敗**(不是照片的錯);
-  其他 4xx 才標成失敗讓使用者處理
-- 憑證在 `OfflineSync`(每一頁)連得到本機時自動更新,滿一週換新
-  (`shouldRefreshRelayCredential`)—— 出差前打開 App 任何一頁就領好了
-- 收件規則(格式、15MB、UUID)本機補送端點與中繼站共用 core 的常數,
-  同一張照片不能「本機收、中繼站不收」
+- 讀寫憑證影像與匯出檔**只走 `@expense-receipts/storage` 的 `FileStore`**
+  (web 經 `lib/storage.ts` 的 `getStores()`)。不得直接用 `node:fs` 讀寫,也不得在
+  呼叫端判斷「現在是 R2 還是磁碟」來分岔邏輯 —— 唯一允許看 `kind` 的地方是本機
+  上傳端點(R2 模式下它必須不存在)
+- **影像不經過 web**。瀏覽器走三步:`POST /api/uploads` 拿目的地 → `PUT` 照片 →
+  建單(只帶 id 與欄位)。不要新增「把影像放進 server action 或 route handler 本文」
+  的路徑:平台的請求本文上限約 4.5MB,而憑證不能為了塞進去而縮圖
+- 瀏覽器端上傳只用 `lib/upload-client.ts` 的 `uploadImage`(上傳頁與離線佇列共用)
+- **建單前一定要確認影像真的在儲存空間**(`findUploadedImage`):伺服器沒親手收過
+  影像,不確認就會出現「有單據、沒憑證」。大小上限也在這裡檢查 —— presigned 網址
+  擋不了大小
+- **影像鍵值由伺服器決定**(core 的 `captureImageKey`:`<id>.<副檔名>`),客戶端不能
+  指定路徑。id 必須通過 `isUploadId`
+- **已經有單據的 id 不發上傳網址、不收上傳**(鐵律 6:憑證不可覆寫)。
+  `/api/uploads` 回 `duplicate` 而不是錯誤 —— 離線佇列重送時靠它知道可以移除
+- **上傳目的地一律「只能新建」**:presigned 網址在效期內可以重複使用,只在發網址
+  當下檢查擋不住建單之後的第二次 PUT;單據刪除後影像仍保留,只看「有沒有單據」
+  也擋不住刪單再重傳。所以 `presignPut` 把 `If-None-Match: *` 納入簽章、寫入憑證
+  用 `putNew`、發網址前先看儲存空間有沒有這個鍵值。**不要為了「重傳方便」拿掉其中任何一層**
+- 收件規則(格式、大小、UUID、備註長度)前後端共用 core 的 `capture.ts`,
+  同一張照片不能「前端說可以、後端說不行」
+- presigned 網址的效期越短越好(上傳 5 分鐘、讀取 60 秒),上限寫死在儲存層。
+  網址外流等於檔案外流。**回給瀏覽器的轉址不可快取**(網址很快失效,快取住就是破圖)
+- 儲存層的錯誤只往外傳狀態碼,不帶回應本文(可能含簽章細節,鐵律 8)
+- R2 bucket 的 CORS 要允許網站網域做 `PUT` 並帶 `content-type`、`if-none-match` 標頭,
+  否則瀏覽器直傳會被擋(設定寫在 operations.md)
+
+## 7i. 登入頁在公網上(ADR-0010)
+
+- 登入次數限制的判斷只走 core 的 `assessLoginThrottle`;**在比對密碼之前檢查**
+- **先登記這次嘗試、再計數**(`beginLoginAttempt`),不是「先查、失敗了才記」:後者在
+  並行請求下,一大批請求會在任何失敗被記下來之前全部通過檢查
+- 嘗試紀錄**不論帳號存不存在都要寫**(`login_attempts.email` 不是外鍵):只記存在的
+  帳號,「會不會被擋」就變成探測帳號的管道(鐵律 9)
+- 登入的所有失敗分支回**同一句話**,包括「帳號還沒設定密碼」
+- 需要跨請求記住的狀態(次數、鎖定)一律存資料庫,不存模組層級的變數 ——
+  serverless 的每個實例各有各的記憶體
+- 來源 IP 只取 `x-forwarded-for` 的第一段(Vercel 會覆寫這個標頭);取不到就只用
+  email 這個維度,不要退回其他可被客戶端偽造的標頭
 
 ## 7f. 容器
 
-- 日常執行是 `docker compose up -d`(db / web / worker 三個服務)。改了程式碼要
+- 容器是**本機模式**(開發、自架),正式環境在 Vercel(ADR-0010)。
+  `docker compose up -d` 起 db 與 web 兩個服務。改了程式碼要
   `--build` 才會生效 —— 容器跑的是映像,不是工作目錄
+- 本機容器一律用磁碟儲存:compose 把 `R2_*` 清成空字串,免得 `.env` 裡為了
+  `storage:push` 填的 R2 設定讓本機容器寫進正式環境的 bucket
 - **機密不進映像層**:`.dockerignore` 排除 `.env`,執行時由 compose 的 `env_file`
   注入。映像層是可以被翻出來的
 - `next build` 的 collect page data 階段會執行 server 模組、驗證環境變數,所以
   web 的 Dockerfile 要給**建置期假值**;真值執行時才注入
 - pnpm workspace 的套件相依會放進**該套件自己的** `node_modules/.bin`,不是
-  repo 根。容器 CMD 要指對路徑(`apps/worker/node_modules/.bin/tsx`),踩過一次
-- 容器與宿主的 `pnpm dev` **會搶 port 3000**,要開發先 `docker compose stop web worker`
+  repo 根。容器 CMD 要指對路徑,踩過一次
+- 容器與宿主的 `pnpm dev` **會搶 port 3000**,要開發先 `docker compose stop web`
 - 資料庫維護(migrate / seed / 建帳號)走 `tools` 服務:
   `docker compose run --rm tools pnpm migrate`。它掛了 profile 不會常駐,
   存在的理由是**新機器只裝 Docker 就要能把系統建起來** ——
   `drizzle-kit` 與 `tsx` 都是 devDependency,少了這個容器就得先裝 Node
-- **不要讓 web/worker 啟動時自動跑 migration**:conventions 第 3 節要求
+- **不要讓 web 啟動時(或部署時)自動跑 migration**:conventions 第 3 節要求
   產出的 SQL 經人工 review 再套用,自動套等於繞過那道關卡
 
 ## 7e. Windows 指令稿

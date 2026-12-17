@@ -49,9 +49,9 @@ export interface ExportRow {
   note: string;
   /** zip 內的影像檔名;無影像為空字串 */
   imageFileName: string;
-  /** 原始單據 id(給 worker 對應影像檔用,不進 CSV) */
+  /** 原始單據 id(給匯出流程對應影像檔用,不進 CSV) */
   receiptId: string;
-  /** 原始影像路徑(給 worker 讀檔用,不進 CSV) */
+  /** 原始影像位置(給匯出流程讀檔用,不進 CSV) */
   imagePath: string | null;
 }
 

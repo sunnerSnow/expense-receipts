@@ -10,7 +10,7 @@ export { resolveFromRepoRoot, resolveStoredFile } from "./paths";
  * 而不是跑到一半才拿到 undefined。
  *
  * 各 app / package 定義自己需要的欄位,不共用一份大 schema
- * —— web 要 SESSION_SECRET、worker 要 ANTHROPIC_API_KEY,需求本來就不同。
+ * —— web 要 SESSION_SECRET、搬遷指令稿要 R2 金鑰,需求本來就不同。
  *
  * @param schema 由呼叫端用 `z.object({...})` 定義的環境變數形狀
  * @param source 預設讀 process.env;測試時可注入替身

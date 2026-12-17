@@ -1,12 +1,18 @@
-import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
-import { resolveStoredFile } from "@expense-receipts/config";
+import { imageMimeTypeOf } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { env } from "@/lib/env";
+import { getStores } from "@/lib/storage";
 
-// 憑證影像存在 UPLOAD_DIR(public/ 之外),經此 route 驗證登入後才回傳。
+/** 轉址用的限時網址效期:夠瀏覽器把圖抓完,外流也很快失效 */
+const IMAGE_URL_TTL_SEC = 60;
+
+/**
+ * 憑證影像不公開,經此 route 驗證登入後才給:
+ * - R2:轉址到限時的 presigned 網址(影像不經過 function,不受回應大小上限限制)
+ * - 本機磁碟:直接回傳位元組
+ */
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -24,22 +30,26 @@ export async function GET(
   const imagePath = rows[0]?.imagePath;
   if (!imagePath) return new Response("not found", { status: 404 });
 
-  // DB 裡可能是相對鍵值(新)或某台機器上的絕對路徑(舊),都換算到目前的
-  // UPLOAD_DIR;順帶擋掉路徑逃逸(見 ADR-0007)
-  const resolved = resolveStoredFile(imagePath, env.UPLOAD_DIR);
-  if (resolved === null) return new Response("not found", { status: 404 });
+  // DB 裡可能是相對鍵值(新)或某台機器上的絕對路徑(舊),儲存層會正規化並擋掉
+  // 路徑逃逸(見 ADR-0007)
+  const uploads = getStores().uploads;
 
-  try {
-    const bytes = await readFile(resolved);
-    const ext = resolved.split(".").pop()?.toLowerCase() ?? "";
-    // 與上傳時的 extFromType 對應(HEIC 來自 iPhone 相簿)
-    const type =
-      { png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" }[ext] ??
-      "image/jpeg";
-    return new Response(new Uint8Array(bytes), {
-      headers: { "content-type": type, "cache-control": "private, max-age=3600" },
+  const signed = await uploads.presignGet(imagePath, IMAGE_URL_TTL_SEC);
+  if (signed !== null) {
+    return new Response(null, {
+      status: 302,
+      // 轉址本身不可快取:網址一分鐘就失效,快取住會變成破圖
+      headers: { location: signed, "cache-control": "private, no-store" },
     });
-  } catch {
-    return new Response("not found", { status: 404 });
   }
+
+  const bytes = await uploads.get(imagePath);
+  if (bytes === null) return new Response("not found", { status: 404 });
+
+  return new Response(bytes as Uint8Array<ArrayBuffer>, {
+    headers: {
+      "content-type": imageMimeTypeOf(imagePath),
+      "cache-control": "private, max-age=3600",
+    },
+  });
 }

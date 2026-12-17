@@ -1,21 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RELAY_NOTE_MAX_LENGTH } from "@expense-receipts/core";
+import { CAPTURE_NOTE_MAX_LENGTH } from "@expense-receipts/core";
 import {
   enqueue,
   flushQueue,
-  getRelayState,
   isOfflineQueueSupported,
   isServerReachable,
   listPending,
-  pickDestination,
-  refreshRelayCredential,
   remove,
-  type Destination,
-  type FlushResult,
   type PendingUpload,
-  type RelayState,
 } from "@/lib/offline-queue";
 
 /** 顯示用的時間;刻意不用 toLocaleString,避免伺服器與瀏覽器對不起來 */
@@ -31,25 +25,12 @@ function formatSize(bytes: number): string {
   return `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
 }
 
-/** 送出成功時給使用者看的話:送到哪裡,接下來會發生什麼 */
-function sentNotice(r: FlushResult): string {
-  return r.destination === "relay"
-    ? `已把 ${r.sent} 筆送到雲端中繼站,辦公室電腦開機後會自動進來辨識。`
-    : `已送出 ${r.sent} 筆,交給 AI 辨識中。`;
-}
-
-/**
- * 連線狀態:
- * - null:還在確認
- * - Destination:這一刻存檔會送去哪(本機或中繼站)
- * - "none":哪裡都送不到,只能先存在手機
- */
-type Reach = Destination | "none" | null;
+/** 連線狀態:null = 還在確認;true = 存檔會直接送出;false = 只能先存在手機 */
+type Reach = boolean | null;
 
 export function OfflineCapture() {
   const [supported, setSupported] = useState(true);
   const [reach, setReach] = useState<Reach>(null);
-  const [relay, setRelay] = useState<RelayState>({ status: "unknown" });
   const [items, setItems] = useState<PendingUpload[]>([]);
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -65,15 +46,14 @@ export function OfflineCapture() {
     }
   }, []);
 
-  /** 問本機在不在;在的話順手更新中繼站憑證,再決定這一刻的目的地 */
-  const probe = useCallback(async (): Promise<Destination | null> => {
+  /** 問伺服器連不連得到 */
+  const probe = useCallback(async (): Promise<boolean> => {
     const reachable = await isServerReachable();
-    setRelay(reachable ? await refreshRelayCredential() : getRelayState());
-    const dest = await pickDestination(reachable);
-    setReach(dest ?? "none");
-    return dest;
+    setReach(reachable);
+    return reachable;
   }, []);
 
+  // 外部系統同步:IndexedDB 佇列、伺服器探測、瀏覽器的 online/offline 事件
   useEffect(() => {
     setSupported(isOfflineQueueSupported());
     void refresh();
@@ -90,15 +70,13 @@ export function OfflineCapture() {
   }, [refresh, probe]);
 
   /** 送出佇列並把結果翻成畫面上的話 */
-  async function flushAndReport(dest: Destination | null, savedJustNow: boolean) {
-    const r = dest ? await flushQueue(dest) : null;
+  async function flushAndReport(reachable: boolean, savedJustNow: boolean) {
+    const r = reachable ? await flushQueue(true) : null;
     await refresh();
-    // 送中繼站時可能因為憑證失效被清掉,重新讀一次狀態
-    setRelay(getRelayState());
 
-    if (r && r.sent > 0) setNotice(sentNotice(r));
+    if (r && r.sent > 0) setNotice(`已送出 ${r.sent} 筆,交給 AI 辨識中。`);
     else if (savedJustNow) setNotice("已存進手機。有網路時打開這個 App 就會自動送出。");
-    else if (!r) setNotice("現在哪裡都送不到,照片會留在手機,有網路時再送。");
+    else if (!r) setNotice("現在連不到伺服器,照片會留在手機,有網路時再送。");
     else if (!r.error) setNotice("沒有待送的單據。");
     if (r?.error) setError(r.error);
   }
@@ -111,7 +89,7 @@ export function OfflineCapture() {
     setError(null);
     setNotice(null);
     try {
-      // 一律先進佇列:送不出去照片也不會掉(ADR-0009)
+      // 一律先進佇列:送不出去照片也不會掉(ADR-0008)
       await enqueue({ blob: file, mimeType: file.type || "image/jpeg", note: note.trim() });
       setFile(null);
       setNote("");
@@ -158,36 +136,17 @@ export function OfflineCapture() {
     );
   }
 
-  const canSend = reach !== null && reach !== "none";
+  const canSend = reach === true;
 
   return (
     <>
-      <p
-        className={
-          reach === null
-            ? "chip"
-            : reach === "none"
-              ? "chip chip-warn"
-              : reach.kind === "server"
-                ? "chip chip-ok"
-                : "chip chip-info"
-        }
-      >
+      <p className={reach === null ? "chip" : reach ? "chip chip-ok" : "chip chip-warn"}>
         {reach === null
           ? "確認連線中…"
-          : reach === "none"
-            ? "連不到 —— 照片會先存在手機"
-            : reach.kind === "server"
-              ? "連得到辦公室電腦,存檔後直接送出"
-              : "辦公室電腦沒開 —— 照片會送到雲端中繼站"}
+          : reach
+            ? "連線正常,存檔後直接送出"
+            : "連不到伺服器 —— 照片會先存在手機"}
       </p>
-
-      {reach === "none" && relay.status === "unknown" ? (
-        <p className="small muted">
-          還沒領到雲端中繼站的憑證。在連得到辦公室電腦的地方打開一次這個 App,
-          之後電腦沒開時照片也能先送到雲端。
-        </p>
-      ) : null}
 
       {notice ? <p className="ok-text">{notice}</p> : null}
       {error ? <p className="error-text">{error}</p> : null}
@@ -195,7 +154,7 @@ export function OfflineCapture() {
       <form onSubmit={onSave} className="card">
         <h2>拍一張收據</h2>
         <p className="small muted">
-          不用填金額日期 —— 由 AI 辨識,回辦公室再核對。
+          不用填金額日期 —— 由 AI 辨識,之後再核對。
           備註是只有你當下知道的事(誰請客、哪個案子),建議填。
         </p>
 
@@ -219,7 +178,7 @@ export function OfflineCapture() {
             className="input"
             type="text"
             value={note}
-            maxLength={RELAY_NOTE_MAX_LENGTH}
+            maxLength={CAPTURE_NOTE_MAX_LENGTH}
             onChange={(e) => setNote(e.target.value)}
             placeholder="例:客戶 A 晚餐"
           />

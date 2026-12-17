@@ -7,7 +7,9 @@ export {
 } from "./einvoice-qr";
 export {
   assessDeductibility,
+  canChangeReportInclusion,
   canTransitionStatus,
+  isExportable,
   RECEIPT_DOC_TYPES,
   RECEIPT_SOURCES,
   RECEIPT_STATUSES,
@@ -26,12 +28,7 @@ export {
   type RawRecognition,
   type RecognitionResult,
 } from "./recognition";
-export {
-  selectLostRecognitions,
-  RECOGNITION_STALE_AFTER_MS,
-  type LostRecognitionInput,
-  type QueuedRecognition,
-} from "./recognition-recovery";
+export { isRecognitionStale, RECOGNITION_STALE_AFTER_MS } from "./recognition-recovery";
 export {
   buildExportRows,
   exportFileName,
@@ -50,18 +47,23 @@ export {
 export {
   CAPTURE_IMAGE_TYPES,
   CAPTURE_MAX_IMAGE_BYTES,
-  checkRelayUpload,
+  CAPTURE_NOTE_MAX_LENGTH,
+  captureImageKey,
+  checkCaptureUpload,
   classifyUploadResponse,
+  imageMimeTypeOf,
   isUploadId,
-  parseRelayUploadMeta,
-  RELAY_CREDENTIAL_REFRESH_AFTER_MS,
-  RELAY_META_HEADER,
-  RELAY_NOTE_MAX_LENGTH,
-  shouldRefreshRelayCredential,
-  type RelayUploadCheck,
-  type RelayUploadMeta,
+  normalizeCaptureNote,
+  type CaptureCheck,
   type UploadOutcome,
-} from "./relay";
+} from "./capture";
+export {
+  assessLoginThrottle,
+  LOGIN_MAX_FAILURES_PER_EMAIL,
+  LOGIN_MAX_FAILURES_PER_IP,
+  LOGIN_THROTTLE_WINDOW_MS,
+  type LoginThrottle,
+} from "./login-throttle";
 export { toStorageKey } from "./storage-path";
 export { DEFAULT_CATEGORIES, type CategorySeed } from "./categories";
 export { amountToCents, formatAmount, formatCents, isValidAmount } from "./money";

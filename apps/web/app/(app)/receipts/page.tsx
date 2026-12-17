@@ -82,13 +82,17 @@ export default async function ReceiptsPage({
     .where(and(...conds))
     .orderBy(desc(receipts.invoiceDate));
 
+  // 不列入報帳的單據照樣列在下面(找得到、改得回來),但不算進統計
+  const excludedCount = rows.filter((r) => r.receipts.excludedFromReport).length;
   const summary = summarizeReceipts(
-    rows.map((r) => ({
-      categoryId: r.receipts.categoryId,
-      amount: r.receipts.amount,
-      currency: r.receipts.currency,
-      deductibility: r.receipts.deductibility,
-    })),
+    rows
+      .filter((r) => !r.receipts.excludedFromReport)
+      .map((r) => ({
+        categoryId: r.receipts.categoryId,
+        amount: r.receipts.amount,
+        currency: r.receipts.currency,
+        deductibility: r.receipts.deductibility,
+      })),
   );
 
   const catNames = new Map<string, string>();
@@ -209,6 +213,12 @@ export default async function ReceiptsPage({
           ) : null}
         </div>
 
+        {excludedCount > 0 ? (
+          <p className="small muted">
+            另有 {excludedCount} 筆標記為「不列入報帳」,沒有算進上面的數字。
+          </p>
+        ) : null}
+
         {summary.hasForeignCurrency ? (
           <p className="small muted">
             外幣金額是單據上的原幣,未換算台幣;可扣抵進項與分類小計只計台幣單據。
@@ -282,6 +292,9 @@ export default async function ReceiptsPage({
                 <span className="item-meta">
                   <span className="tnum">{rec.invoiceDate}</span>
                   <span className={STATUS_CHIP[rec.status]}>{STATUS_LABELS[rec.status]}</span>
+                  {rec.excludedFromReport ? (
+                    <span className="chip chip-locked">不列入報帳</span>
+                  ) : null}
                   <span className="chip">{r.categories?.name ?? "未分類"}</span>
                   {rec.deductibility ? (
                     <span className={DEDUCTIBILITY_CHIP[rec.deductibility]}>

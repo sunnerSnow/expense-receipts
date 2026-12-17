@@ -32,9 +32,10 @@ users ──< receipts >── categories
 | `invoice_number` | 發票號碼;部分唯一索引做去重(NULL 不受限,收據可無號碼) |
 | `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency |
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
-| `image_path` | 憑證影像的**相對鍵值**(相對於 `UPLOAD_DIR`,如 `<uuid>.jpg`);只增不刪。早期資料存的是絕對路徑,讀取時由 `resolveStoredFile()` 正規化,兩種格式永久並存(ADR-0007) |
+| `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
+| `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進月統計、月結匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
 | `raw_data` | 辨識原始資料(QR 原文,或 AI 的供應商/模型/token 用量/回傳 JSON),追溯用 |
-| `recognition_status` | none / queued / succeeded / failed —— AI 工作生命週期,與 `status` 分離 |
+| `recognition_status` | none / queued / succeeded / failed —— AI 辨識的進度,與 `status` 分離 |
 | `recognition_error` | 辨識失敗原因(給人看的訊息) |
 | `recognition_warnings` | 需人工核對的提示清單,由 core 的 `normalizeRecognition` 產出 |
 
@@ -68,19 +69,45 @@ pending_review ──確認──▶ confirmed ──月結匯出──▶ expor
 ### AI 辨識流程(source='ai')
 
 `status` 與 `recognition_status` 是兩條獨立的軸:前者是帳務生命週期,後者是辨識
-工作的進度。worker 只寫後者與欄位內容,永遠不碰前者。
+的進度。辨識流程只寫後者與欄位內容,永遠不碰前者。
 
 ```
-上傳(web)  影像落地 + 建空殼單據(amount=0、invoice_date=NULL)
-            status=pending_review、recognition_status=queued  ──send──▶ pg-boss
-worker      讀影像 → Gemini → core normalizeRecognition
+手機        向 web 要上傳目的地 → 影像直傳儲存空間(不經過 web)
+建單(web)  確認影像已在儲存空間 → 建空殼單據(amount=0、invoice_date=NULL)
+            status=pending_review、recognition_status=queued
+辨識(web)  回應送出後執行(after):讀影像 → Gemini → core normalizeRecognition
             成功:回填欄位 + recognition_status=succeeded(+ warnings)
             失敗:recognition_status=failed + recognition_error
+            暫時性錯誤在同一次執行內重試,用盡才算失敗
 人工        核對 warning 清單 → 修正 → 確認入帳(confirmed)
 ```
 
+掛在 `queued` 超過 6 分鐘視為孤兒(執行辨識的 function 被平台中止),明細頁開放
+「重新辨識」—— 判斷在 core 的 `isRecognitionStale`,依據是 `updated_at`。
+
 確認入帳的前置條件(`confirmReceipt`):非 queued、有日期、金額不為 0 ——
 缺日期的單據會落在所有月份區間之外,連月結都撈不到,不可入帳。
+
+### 不列入報帳(`excluded_from_report`)
+
+拍了才發現是私人消費、公司不給報的項目,或同一筆消費的第二張憑證時用。
+它回答的是「這張算不算數」,不是流程走到哪 —— 所以是獨立旗標,**不是狀態**:
+
+- 可以來回切換,不動 `status`;待確認與已確認的單據都能設
+- 月統計不計入(列表頁仍然列出,並註明有幾筆沒算進去)
+- 月結匯出不帶走:可否匯出的唯一出處是 core 的 `isExportable()`
+  (已確認 + 列入報帳 + 尚未被任何批次帶走)
+- 已匯出的單據不可改(鐵律 5,`canChangeReportInclusion()`)。不列入的單據不會被
+  匯出,所以 exported 的單據這個旗標必為 false
+- 發票號碼去重照常生效:不列入的單據仍然佔著它的發票號碼
+
+### login_attempts
+
+登入嘗試紀錄,給登入次數限制用(ADR-0010:登入頁在公網上)。判斷規則在 core 的
+`assessLoginThrottle`:同一 email 15 分鐘內失敗 5 次、或同一 IP 失敗 20 次就暫時擋下。
+`email` **不是外鍵** —— 不論帳號存不存在都記錄,這張表不能用來判斷哪些 email 有帳號。
+每次嘗試在比對密碼**之前**就先寫入(先寫入再計數,並行請求才擋得住);被擋下的嘗試
+當場刪掉,登入成功時清掉該 email 的紀錄,超過一天的在下次有人嘗試登入時順手清掉。
 
 ## 多幣別(海外出差)
 
@@ -103,9 +130,12 @@ worker      讀影像 → Gemini → core normalizeRecognition
 | 狀態不跳關、不回頭 | core `canTransitionStatus()` + 單元測試 |
 | exported 單據不可改 | core 檢查(Phase 3 實作時加 DB trigger 評估) |
 | 分類/來源/狀態值合法 | Drizzle text enum + TypeScript 型別 |
-| 影像只增不刪 | 慣例(conventions 第 5 節)—— 刪除 API 不碰檔案 |
-| AI 結果不會直接入帳 | worker 的更新語句從不寫 `status`;確認動作另有前置檢查 |
+| 影像只增不刪、不可覆寫 | 刪除 API 不碰檔案;已建單的 id 不發上傳網址、本機上傳端點回 409;`FileStore` 介面沒有刪除方法 |
+| 單據一定有憑證 | 建單前 `findUploadedImage()` 向儲存空間確認影像存在且大小合法 |
+| AI 結果不會直接入帳 | 辨識的更新語句從不寫 `status`;確認動作另有前置檢查 |
 | 外幣金額不被當台幣加總 | core `summarizeReceipts()` 依 currency 分組;台幣總額不含外幣 |
 | 辨識中的單據不被人工覆寫 | server action 檢查 `recognition_status='queued'` 就拒絕編輯/確認 |
 | 單據不被重複匯出 | 撈取條件 `status='confirmed' AND export_batch_id IS NULL` + 交易內再以 status 為條件更新 |
+| 不列入報帳的單據不被匯出、不計入統計 | core `isExportable()` + 撈取條件 `excluded_from_report = false`;統計前先濾掉 |
+| 密碼不能被無限次猜測 | core `assessLoginThrottle()`,在比對密碼前先登記再計數;紀錄存 DB |
 | 匯出批次與單據狀態一致 | 兩者同一交易;更新筆數不符即回滾整批 |

@@ -28,7 +28,7 @@ export type ReceiptStatus = (typeof RECEIPT_STATUSES)[number];
 /**
  * AI 辨識工作的生命週期(只對 source='ai' 的單據有意義)。
  * - none:不走 AI(QR 或手動輸入)
- * - queued:已派工,worker 還沒處理完 —— 此時單據欄位是空殼,不可確認入帳
+ * - queued:辨識進行中 —— 此時單據欄位是空殼,不可確認入帳
  * - succeeded:辨識完成,欄位已填,等人工確認
  * - failed:辨識失敗(讀不出金額、API 錯誤、發票號碼撞去重),需人工接手
  */
@@ -77,4 +77,35 @@ const STATUS_TRANSITIONS: Readonly<Record<ReceiptStatus, readonly ReceiptStatus[
 
 export function canTransitionStatus(from: ReceiptStatus, to: ReceiptStatus): boolean {
   return STATUS_TRANSITIONS[from].includes(to);
+}
+
+/**
+ * 「不列入報帳」:單據與影像都留著,但不算進月統計,月結匯出也不帶走。
+ *
+ * 用途:拍了才發現是私人消費、公司不給報的項目,或同一筆消費的第二張憑證。
+ * 刻意做成與狀態機**無關**的旗標 —— 它不是流程的一關,而是「這張算不算數」,
+ * 可以來回切換;狀態照樣是 pending_review → confirmed。
+ *
+ * 唯一的限制是鐵律 5:已匯出的單據不可修改,所以也不能改這個旗標。
+ * (不列入的單據不會被匯出,所以實務上 exported 的單據旗標一定是 false。)
+ */
+export function canChangeReportInclusion(status: ReceiptStatus): boolean {
+  return status !== "exported";
+}
+
+/**
+ * 這張單據會不會被月結匯出帶走。
+ *
+ * 撈取條件的唯一出處:匯出頁的預覽與實際匯出都要問這裡,兩邊才不會對不起來。
+ */
+export function isExportable(receipt: {
+  status: ReceiptStatus;
+  excludedFromReport: boolean;
+  exportBatchId: string | null;
+}): boolean {
+  return (
+    receipt.status === "confirmed" &&
+    !receipt.excludedFromReport &&
+    receipt.exportBatchId === null
+  );
 }

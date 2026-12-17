@@ -29,6 +29,13 @@
       "when": 1785917097726,
       "tag": "0003_true_the_liberteens",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797471271315,
+      "tag": "0004_smart_mindworm",
+      "breakpoints": true
     }
   ]
 }

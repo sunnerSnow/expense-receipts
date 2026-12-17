@@ -10,8 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@expense-receipts/core": "workspace:*",
     "@expense-receipts/db": "workspace:*",
-    "@expense-receipts/queue": "workspace:*",
+    "@expense-receipts/storage": "workspace:*",
     "drizzle-orm": "^0.44.2"
   },
   "devDependencies": {

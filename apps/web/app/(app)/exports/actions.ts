@@ -2,16 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import { sendExportJob } from "@/lib/queue";
+import { getDb } from "@/lib/db";
+import { generateExport } from "@/lib/generate-export";
+import { getStores } from "@/lib/storage";
 
-export type ExportActionState = { error?: string; queued?: string };
+export type ExportActionState = { error?: string; done?: { period: string; count: number } };
 
 /**
- * 發起月結匯出。
+ * 產生月結匯出:按下去當場做完(ADR-0010)。
  *
- * 這裡只做「檢查輸入 + 派工」—— 撈單據、產檔、轉狀態都在 worker(見
- * apps/worker/src/jobs/generate-export.ts),因為那是會寫入終態的操作,
- * 需要交易保護,不適合放在 server action 裡邊做邊回應。
+ * 撈單據、產檔、轉狀態都在 `lib/generate-export.ts` —— 那裡用交易保護終態的寫入。
+ * 這裡只做檢查輸入與把結果翻成畫面上的話。
+ * 執行時間上限設在匯出頁(`maxDuration`):要讀每一張影像來打包 zip。
  */
 export async function requestExport(
   _prev: ExportActionState,
@@ -27,12 +29,29 @@ export async function requestExport(
   const month = Number(match[2]);
   if (month < 1 || month > 12) return { error: "月份不正確" };
 
+  const stores = getStores();
+  let outcome;
   try {
-    await sendExportJob({ periodYear: year, periodMonth: month, createdBy: user.id });
+    outcome = await generateExport({
+      db: getDb(),
+      uploads: stores.uploads,
+      exports: stores.exports,
+      periodYear: year,
+      periodMonth: month,
+      createdBy: user.id,
+    });
   } catch (err) {
-    return { error: (err as Error)?.message ?? "匯出工作派送失敗" };
+    console.error(`[匯出] ${period} 失敗:${(err as Error)?.message ?? "未知錯誤"}`);
+    return { error: (err as Error)?.message ?? "匯出失敗,請再試一次" };
   }
 
   revalidatePath("/exports");
-  return { queued: period };
+  switch (outcome.kind) {
+    case "done":
+      return { done: { period, count: outcome.count } };
+    case "empty":
+      return { error: `${period} 沒有可匯出的單據(需為已確認、列入報帳且未匯出)` };
+    case "conflict":
+      return { error: outcome.message };
+  }
 }

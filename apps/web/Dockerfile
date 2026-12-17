@@ -12,20 +12,18 @@ FROM base AS deps
 # 只有這些檔案變動時才需要重跑 install。原始碼改動不會讓這層失效。
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
-COPY apps/worker/package.json apps/worker/
 COPY packages/auth/package.json packages/auth/
 COPY packages/config/package.json packages/config/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/intake/package.json packages/intake/
-COPY packages/queue/package.json packages/queue/
+COPY packages/storage/package.json packages/storage/
 RUN pnpm install --frozen-lockfile
 
 # ---------- build ----------
 FROM base AS build
 COPY --from=deps /repo/node_modules ./node_modules
 COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
-COPY --from=deps /repo/apps/worker/node_modules ./apps/worker/node_modules
 COPY --from=deps /repo/packages ./packages
 COPY . .
 
@@ -37,6 +35,8 @@ ENV DATABASE_URL=postgresql://build:build@localhost:5432/build \
     COMPANY_TAX_ID= \
     UPLOAD_DIR=/data/uploads \
     EXPORT_DIR=/data/exports \
+    GEMINI_API_KEY=AQ.build-time-placeholder \
+    GEMINI_MODEL=build-time-placeholder \
     NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @expense-receipts/web build
 

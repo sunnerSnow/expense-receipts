@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { assessDeductibility, canTransitionStatus } from "./receipt";
+import {
+  assessDeductibility,
+  canChangeReportInclusion,
+  canTransitionStatus,
+  isExportable,
+} from "./receipt";
 
 const COMPANY = "53212539";
 
@@ -68,5 +73,37 @@ describe("canTransitionStatus", () => {
     expect(canTransitionStatus("pending_review", "exported")).toBe(false);
     expect(canTransitionStatus("confirmed", "pending_review")).toBe(false);
     expect(canTransitionStatus("exported", "confirmed")).toBe(false);
+  });
+});
+
+describe("canChangeReportInclusion", () => {
+  it("待確認與已確認都可以切換", () => {
+    expect(canChangeReportInclusion("pending_review")).toBe(true);
+    expect(canChangeReportInclusion("confirmed")).toBe(true);
+  });
+
+  it("已匯出不可修改(鐵律 5)", () => {
+    expect(canChangeReportInclusion("exported")).toBe(false);
+  });
+});
+
+describe("isExportable", () => {
+  const base = { status: "confirmed", excludedFromReport: false, exportBatchId: null } as const;
+
+  it("已確認、列入報帳、還沒被帶走 → 可匯出", () => {
+    expect(isExportable(base)).toBe(true);
+  });
+
+  it("不列入報帳的不匯出", () => {
+    expect(isExportable({ ...base, excludedFromReport: true })).toBe(false);
+  });
+
+  it("還沒確認的不匯出", () => {
+    expect(isExportable({ ...base, status: "pending_review" })).toBe(false);
+  });
+
+  it("已匯出或已被某批次帶走的不重複匯出", () => {
+    expect(isExportable({ ...base, status: "exported", exportBatchId: "b1" })).toBe(false);
+    expect(isExportable({ ...base, exportBatchId: "b1" })).toBe(false);
   });
 });
