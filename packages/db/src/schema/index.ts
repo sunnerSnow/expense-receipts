@@ -124,6 +124,11 @@ export const receipts = pgTable(
     imagePath: text("image_path"),
     /** 辨識原始資料(QR 原文或 AI 回傳 JSON),供追溯與除錯 */
     rawData: jsonb("raw_data"),
+    /**
+     * 單據上的品項明細(AI 辨識讀出來的),給人在明細頁核對用。
+     * **不進匯出清單** —— 會計要的是一張單據一列。沒有品項或不是 AI 單據時為 NULL。
+     */
+    lineItems: jsonb("line_items").$type<{ name: string; amount: string | null }[]>(),
     exportBatchId: uuid("export_batch_id").references(() => exportBatches.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

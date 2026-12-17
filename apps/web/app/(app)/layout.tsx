@@ -11,7 +11,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/receipts", label: "單據" },
     { href: "/receipts/daily", label: "明細" },
     { href: "/exports", label: "匯出" },
-    { href: "/categories", label: "分類" },
   ];
 
   return (
@@ -21,8 +20,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         「上傳」是這個工具唯一的高頻動作,做成實心 pill 與其他項目區隔。
         目前所在的頁面由 NavLinks 標上 aria-current(底下畫波浪線)。
         登出刻意不放這裡 —— 導覽列的位置要留給每天都會用到的東西,
-        登出放在 /account(點頭像進去);管理者的「使用者管理」也收在那裡 ——
-        手機寬度只放得下四個項目,要讓給每日明細。
+        登出放在 /account(點頭像進去);分類管理與管理者的「使用者管理」也收在那裡 ——
+        那些設定好之後很少再動,導覽列留給每天會用到的頁面。
       */}
       <nav className="app-nav" aria-label="主要">
         <Link href="/receipts" className="nav-logo" aria-label="報帳單據首頁">

@@ -185,6 +185,8 @@ export async function recognizeReceiptJob(deps: {
         currency: v.currency,
         amount: v.amount,
         taxAmount: v.taxAmount,
+        // 重新辨識時整份換掉:品項是這一次讀到的結果,不跟上一次的混在一起
+        lineItems: v.lineItems.length > 0 ? v.lineItems : null,
         deductibility: v.deductibility,
         // 上傳者自己填的備註優先,AI 摘要只在空白時補上
         note: receipt.note ?? v.summary,

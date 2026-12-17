@@ -533,6 +533,19 @@ details.card-flat {
   text-align: left;
 }
 
+/*
+  國外單據不記稅額:單據類型選成「國外單據」時把稅額那一格藏起來,總金額佔滿整列。
+  用 :has() 直接看下拉選單選了什麼,不需要為了顯示/隱藏一格而把表單改成受控元件
+  (見 conventions 7j)。伺服器端另外會丟掉這一格的值,不靠畫面擋。
+*/
+.card:has(select[name="docTypeGroup"] option[value="foreign"]:checked) .field-tax {
+  display: none;
+}
+
+.card:has(select[name="docTypeGroup"] option[value="foreign"]:checked) .field-amount {
+  grid-column: 1 / -1;
+}
+
 /* 選日期區間的表單(每日明細、匯出頁共用):兩個日期並排,下面一顆整寬的按鈕 */
 .range-form {
   display: flex;

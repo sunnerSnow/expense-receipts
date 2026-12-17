@@ -1,14 +1,9 @@
-import type { Deductibility, ReceiptDocType, ReceiptStatus, ReceiptSource } from "@expense-receipts/core";
-
-export const DOC_TYPE_LABELS: Record<ReceiptDocType, string> = {
-  einvoice: "電子發票",
-  triplicate: "三聯式發票",
-  duplicate: "二聯式發票",
-  cash_register: "收銀機發票",
-  receipt: "收據",
-  foreign: "國外單據",
-  other: "其他",
-};
+import type {
+  Deductibility,
+  DocTypeGroup,
+  ReceiptStatus,
+  ReceiptSource,
+} from "@expense-receipts/core";
 
 export const STATUS_LABELS: Record<ReceiptStatus, string> = {
   pending_review: "待確認",
@@ -46,12 +41,11 @@ export const DEDUCTIBILITY_CHIP: Record<Deductibility, string> = {
   review: "chip chip-warn",
 };
 
-/** 手動輸入時可選的單據類型(排除 einvoice,那是掃碼專用) */
-export const MANUAL_DOC_TYPES: ReceiptDocType[] = [
-  "triplicate",
-  "duplicate",
-  "cash_register",
-  "receipt",
-  "foreign",
-  "other",
-];
+/**
+ * 畫面上的單據類型只有兩種(歸類規則在 core 的 `docTypeGroup`)。
+ * 資料裡的七種細分是給扣抵判斷與匯出清單用的,不給人選。
+ */
+export const DOC_TYPE_GROUP_LABELS: Record<DocTypeGroup, string> = {
+  invoice: "發票",
+  foreign: "國外單據",
+};

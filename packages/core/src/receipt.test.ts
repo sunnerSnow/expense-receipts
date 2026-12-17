@@ -4,6 +4,9 @@ import {
   canChangeReportInclusion,
   canTransitionStatus,
   isExportable,
+  docTypeForGroup,
+  docTypeGroup,
+  taxAmountApplies,
 } from "./receipt";
 
 const COMPANY = "53212539";
@@ -105,5 +108,35 @@ describe("isExportable", () => {
   it("已匯出或已被某批次帶走的不重複匯出", () => {
     expect(isExportable({ ...base, status: "exported", exportBatchId: "b1" })).toBe(false);
     expect(isExportable({ ...base, exportBatchId: "b1" })).toBe(false);
+  });
+});
+
+describe("單據類型歸成兩類(發票 / 國外單據)", () => {
+  it("國外單據自成一類,其餘都算發票", () => {
+    expect(docTypeGroup("foreign")).toBe("foreign");
+    for (const t of ["einvoice", "triplicate", "duplicate", "cash_register", "receipt", "other"] as const) {
+      expect(docTypeGroup(t)).toBe("invoice");
+    }
+  });
+
+  it("選的類別跟原本同一類時保留原本的細分", () => {
+    expect(docTypeForGroup("invoice", "duplicate")).toBe("duplicate");
+    expect(docTypeForGroup("invoice", "other")).toBe("other");
+    expect(docTypeForGroup("foreign", "foreign")).toBe("foreign");
+  });
+
+  it("換類別、或沒有原值時用該類的預設", () => {
+    expect(docTypeForGroup("invoice", "foreign")).toBe("triplicate");
+    expect(docTypeForGroup("invoice", null)).toBe("triplicate");
+    expect(docTypeForGroup("foreign", "triplicate")).toBe("foreign");
+  });
+});
+
+describe("taxAmountApplies", () => {
+  it("國外單據不記稅額,其他都記", () => {
+    expect(taxAmountApplies("foreign")).toBe(false);
+    expect(taxAmountApplies("triplicate")).toBe(true);
+    expect(taxAmountApplies("einvoice")).toBe(true);
+    expect(taxAmountApplies("receipt")).toBe(true);
   });
 });

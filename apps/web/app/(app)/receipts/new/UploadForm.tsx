@@ -2,14 +2,14 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import {
+  DOC_TYPE_GROUPS,
   formatAmount,
   isEInvoiceLeftQr,
   parseEInvoiceQr,
   type EInvoiceQr,
 } from "@expense-receipts/core";
 import type { QrDecodeResponse } from "./qr-worker";
-import { MANUAL_DOC_TYPES } from "@/lib/labels";
-import { DOC_TYPE_LABELS } from "@/lib/labels";
+import { DOC_TYPE_GROUP_LABELS } from "@/lib/labels";
 import { uploadImage } from "@/lib/upload-client";
 import { createReceipt, type ActionState } from "../actions";
 
@@ -309,10 +309,10 @@ export function UploadForm({ categories }: { categories: Category[] }) {
               <div className="grid-2">
                 <div className="field">
                   <label htmlFor="m-docType">單據類型</label>
-                  <select id="m-docType" className="select" name="docType" defaultValue="receipt">
-                    {MANUAL_DOC_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {DOC_TYPE_LABELS[t]}
+                  <select id="m-docType" className="select" name="docTypeGroup" defaultValue="invoice">
+                    {DOC_TYPE_GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        {DOC_TYPE_GROUP_LABELS[g]}
                       </option>
                     ))}
                   </select>
@@ -329,8 +329,8 @@ export function UploadForm({ categories }: { categories: Category[] }) {
               </div>
 
               <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="m-amount">含稅金額</label>
+                <div className="field field-amount">
+                  <label htmlFor="m-amount">總金額</label>
                   <input
                     id="m-amount"
                     className="input"
@@ -341,7 +341,8 @@ export function UploadForm({ categories }: { categories: Category[] }) {
                     placeholder="1050"
                   />
                 </div>
-                <div className="field">
+                {/* 選成國外單據時這一格用 CSS 藏起來(.field-tax),伺服器端也不存它的值 */}
+                <div className="field field-tax">
                   <label htmlFor="m-tax">稅額</label>
                   <input id="m-tax" className="input" type="text" name="taxAmount" inputMode="decimal" />
                 </div>

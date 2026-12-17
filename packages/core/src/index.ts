@@ -93,3 +93,12 @@ export {
   type DateRange,
   type DateRangeResult,
 } from "./date-range";
+export {
+  DOC_TYPE_GROUPS,
+  RECEIPT_LINE_ITEMS_MAX,
+  docTypeForGroup,
+  docTypeGroup,
+  taxAmountApplies,
+  type DocTypeGroup,
+  type ReceiptLineItem,
+} from "./receipt";

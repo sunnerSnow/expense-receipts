@@ -17,6 +17,53 @@ export const RECEIPT_DOC_TYPES = [
 ] as const;
 export type ReceiptDocType = (typeof RECEIPT_DOC_TYPES)[number];
 
+/**
+ * 給人看與給人選的單據類型只有兩種:發票、國外單據。
+ *
+ * 上面七種是記帳與稅務需要的細分(哪一種發票決定進項稅額能不能扣抵),由掃碼
+ * 與 AI 辨識填。使用者報帳時在意的只有「國內的還是國外的」,所以畫面上把
+ * 國外單據以外的全部歸成「發票」—— 細分的值仍然留在資料裡,不會因為畫面簡化
+ * 而被改掉。
+ */
+export const DOC_TYPE_GROUPS = ["invoice", "foreign"] as const;
+export type DocTypeGroup = (typeof DOC_TYPE_GROUPS)[number];
+
+export function docTypeGroup(docType: ReceiptDocType): DocTypeGroup {
+  return docType === "foreign" ? "foreign" : "invoice";
+}
+
+/**
+ * 使用者把單據選成某一類時,實際要存的類型。
+ *
+ * 原本就在那一類裡的保持原值(AI 判成二聯式的,選「發票」仍是二聯式);
+ * 從國外單據改成發票時沒有細分可以沿用,存成三聯式 —— 手動輸入的發票
+ * 會填買方統編的就是這一種。
+ */
+export function docTypeForGroup(group: DocTypeGroup, current: ReceiptDocType | null): ReceiptDocType {
+  if (current !== null && docTypeGroup(current) === group) return current;
+  return group === "foreign" ? "foreign" : "triplicate";
+}
+
+/**
+ * 這種單據要不要記稅額。
+ *
+ * 國外單據不記:各國稅制不同(泰國 VAT、日本消費稅),報帳只看總金額,
+ * 那個稅也不能拿來扣抵台灣的進項稅額。
+ */
+export function taxAmountApplies(docType: ReceiptDocType): boolean {
+  return docType !== "foreign";
+}
+
+/** 單據上的一個品項(AI 辨識讀出來的,給人核對用;不進匯出清單) */
+export interface ReceiptLineItem {
+  name: string;
+  /** 這個品項的金額(原幣,兩位小數字串);讀不出來是 null */
+  amount: string | null;
+}
+
+/** 一張單據最多留幾個品項:超市長收據也夠用,同時擋住模型亂回一大串 */
+export const RECEIPT_LINE_ITEMS_MAX = 60;
+
 /** 資料來源 */
 export const RECEIPT_SOURCES = ["qr", "ai", "manual"] as const;
 export type ReceiptSource = (typeof RECEIPT_SOURCES)[number];

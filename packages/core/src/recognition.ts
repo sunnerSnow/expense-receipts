@@ -11,7 +11,15 @@
  *   與 money.ts 的「一律轉分再算」同一個理由
  */
 
-import { assessDeductibility, RECEIPT_DOC_TYPES, type Deductibility, type ReceiptDocType } from "./receipt";
+import {
+  assessDeductibility,
+  RECEIPT_DOC_TYPES,
+  RECEIPT_LINE_ITEMS_MAX,
+  taxAmountApplies,
+  type Deductibility,
+  type ReceiptDocType,
+  type ReceiptLineItem,
+} from "./receipt";
 
 /** 模型回傳的原始欄位(未經驗證,全部可能是空字串或亂填) */
 export interface RawRecognition {
@@ -26,6 +34,7 @@ export interface RawRecognition {
   taxAmount: string;
   categoryCode: string;
   summary: string;
+  items: { name: string; amount: string }[];
 }
 
 /** 正規化後、可直接寫進 receipts 的形狀 */
@@ -43,6 +52,8 @@ export interface NormalizedRecognition {
   categoryCode: string | null;
   deductibility: Deductibility;
   summary: string | null;
+  /** 單據上的品項明細(給人核對用,不進匯出清單);讀不到是空陣列 */
+  lineItems: ReceiptLineItem[];
   /**
    * 要提醒人工注意的地方(不阻擋入庫,但會顯示在待確認畫面)。
    * 這是「AI 必經人工確認」這道關卡的實質內容:告訴人該看哪裡。
@@ -114,12 +125,15 @@ ${cats}
 6. **台灣發票號碼格式是 2 個英文字母 + 8 碼數字**(如 AB12345678)。收據沒有發票號碼,回空字串。
 7. currency 用 ISO 4217 代碼,台灣單據是 TWD。
 8. summary 用 10~30 字中文描述消費內容(例如「便利商店文具與飲料」),供報帳說明用。
+9. **items 是單據上列出的品項明細**:每一列一個品項,name 照抄單據上的品名(外文就照抄
+   外文,不要翻譯),amount 是那一列的金額(純數字;數量大於 1 時填該列的小計)。
+   折扣、服務費、稅額這類不是商品的列也照列。單據上沒有列品項就回空陣列 []。
 
 ## 國外單據(海外出差)
 遇到非台灣的單據(外文、外幣、如泰國 THB、日本 JPY):
 - docType 一律回 **foreign**,不要硬套台灣的發票類型
 - currency 回**實際幣別**(如 THB),amount 回**單據上的原幣金額**,不要換算台幣
-- 稅額看單據自己印的(泰國 VAT 7%、日本消費稅 10%…),照抄不要自己算
+- taxAmount 一律回空字串:國外單據只記總金額,不記稅額
 - 統一編號照抄(國外常超過 8 碼,如泰國 13 碼「0105526048623」)
 - invoiceNumber 放單據上的發票/收據編號(如「INV# 501083100023776」就回 501083100023776)
 
@@ -150,6 +164,18 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
         description: "分類代碼;無法判斷則空字串",
       },
       summary: { type: "string", description: "消費內容摘要,10~30 字中文" },
+      items: {
+        type: "array",
+        description: "單據上列出的品項明細;沒有列品項則空陣列",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string", description: "品名,照抄單據上的文字" },
+            amount: { type: "string", description: "該列金額,純數字字串;讀不出則空字串" },
+          },
+          required: ["name", "amount"],
+        },
+      },
     },
     required: [
       "docType",
@@ -163,6 +189,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       "taxAmount",
       "categoryCode",
       "summary",
+      "items",
     ],
     propertyOrdering: [
       "docType",
@@ -176,6 +203,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       "taxAmount",
       "categoryCode",
       "summary",
+      "items",
     ],
   };
 }
@@ -251,6 +279,28 @@ function normalizeInvoiceNumber(raw: string): string | null {
 function normalizeForeignDocNumber(raw: string): string | null {
   const s = raw.trim().replace(/\s+/g, " ").toUpperCase();
   return s.length >= 3 && s.length <= 40 ? s : null;
+}
+
+/**
+ * 品項明細:只留有品名的列,金額讀不出來就留空(不因為一列讀錯丟掉整張)。
+ * 模型沒回或回的不是陣列時當成沒有品項。
+ */
+function normalizeLineItems(raw: unknown): ReceiptLineItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: ReceiptLineItem[] = [];
+  for (const entry of raw) {
+    if (items.length >= RECEIPT_LINE_ITEMS_MAX) break;
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+    const row = entry as Record<string, unknown>;
+    const name = field(row, "name").replace(/\s+/g, " ").slice(0, 120);
+    if (name === "") continue;
+    const amountRaw = field(row, "amount");
+    // 折扣列是負數:normalizeAmount 只收正數,這裡自己處理正負號
+    const negative = /^[-−(]/.test(amountRaw);
+    const amount = normalizeAmount(amountRaw.replace(/[-−()]/g, ""));
+    items.push({ name, amount: amount === null ? null : negative ? `-${amount}` : amount });
+  }
+  return items;
 }
 
 function isDocType(v: string): v is ReceiptDocType {
@@ -345,7 +395,8 @@ export function normalizeRecognition(
     warnings.push(`買方統編 ${buyerTaxId} 不是本公司統編,請確認是否打錯統編`);
   }
 
-  const taxAmountRaw = field(obj, "taxAmount");
+  // 國外單據不記稅額(見 core 的 taxAmountApplies):模型就算回了也不收
+  const taxAmountRaw = taxAmountApplies(docType) ? field(obj, "taxAmount") : "";
   const taxAmount = taxAmountRaw === "" ? null : normalizeAmount(taxAmountRaw);
   if (taxAmountRaw !== "" && taxAmount === null) {
     warnings.push(`稅額格式不正確(「${taxAmountRaw}」),已略去`);
@@ -394,6 +445,7 @@ export function normalizeRecognition(
       categoryCode,
       deductibility: assessDeductibility({ docType, buyerTaxId, companyTaxId: options.companyTaxId }),
       summary: summaryRaw === "" ? null : summaryRaw,
+      lineItems: normalizeLineItems(obj.items),
       warnings,
     },
   };

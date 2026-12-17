@@ -26,14 +26,15 @@ users ──< receipts >── categories
 | 欄位 | 意義 |
 |---|---|
 | `context` | company / personal —— 個人模式的門,目前一律 company |
-| `doc_type` | einvoice / triplicate / duplicate / cash_register / receipt / foreign / other |
+| `doc_type` | einvoice / triplicate / duplicate / cash_register / receipt / foreign / other。**畫面上只分兩類**:國外單據(foreign)與發票(其餘全部),歸類在 core 的 `docTypeGroup`。細分由掃碼與 AI 填,用於扣抵判斷與匯出清單;使用者改類型時同一類保留原細分(`docTypeForGroup`) |
 | `source` | qr(QR 解析)/ ai(雲端 vision 辨識)/ manual(手動 key) |
 | `status` | pending_review → confirmed → exported(單向) |
 | `invoice_number` | 發票號碼;部分唯一索引做去重(NULL 不受限,收據可無號碼) |
-| `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency |
+| `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency。**國外單據不記稅額**(一律 NULL,規則在 core 的 `taxAmountApplies`;辨識回填與人工編輯都遵守) |
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
 | `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
 | `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進統計、匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
+| `line_items` | 單據上的品項明細 `[{name, amount}]`(AI 辨識讀出來的,amount 讀不出為 null、折扣為負數)。只在明細頁顯示供核對,**不進匯出清單**;重新辨識時整份換掉;目前不能手動編輯 |
 | `raw_data` | 辨識原始資料(QR 原文,或 AI 的供應商/模型/token 用量/回傳 JSON),追溯用 |
 | `recognition_status` | none / queued / succeeded / failed —— AI 辨識的進度,與 `status` 分離 |
 | `recognition_error` | 辨識失敗原因(給人看的訊息) |

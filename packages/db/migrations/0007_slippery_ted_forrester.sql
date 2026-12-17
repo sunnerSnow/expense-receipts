@@ -1,0 +1,1 @@
+ALTER TABLE "receipts" ADD COLUMN "line_items" jsonb;

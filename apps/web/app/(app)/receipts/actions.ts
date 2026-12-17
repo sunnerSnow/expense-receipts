@@ -13,7 +13,10 @@ import {
   checkCaptureUpload,
   isRecognitionStale,
   isValidAmount,
-  RECEIPT_DOC_TYPES,
+  DOC_TYPE_GROUPS,
+  docTypeForGroup,
+  taxAmountApplies,
+  type DocTypeGroup,
   type ReceiptDocType,
 } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
@@ -36,8 +39,8 @@ function nullable(formData: FormData, key: string): string | null {
   return v === "" ? null : v;
 }
 
-function isDocType(v: string): v is ReceiptDocType {
-  return (RECEIPT_DOC_TYPES as readonly string[]).includes(v);
+function isDocTypeGroup(v: string): v is DocTypeGroup {
+  return (DOC_TYPE_GROUPS as readonly string[]).includes(v);
 }
 
 /**
@@ -64,8 +67,10 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
   if (sourceRaw === "ai") return createAiReceipt(user.id, id, mimeType, formData);
 
   const source = sourceRaw === "qr" ? "qr" : "manual";
-  const docType = source === "qr" ? "einvoice" : str(formData, "docType");
-  if (!isDocType(docType)) return { error: "單據類型不正確" };
+  // 手動輸入只選「發票 / 國外單據」;實際存哪一種細分由 core 決定
+  const group = str(formData, "docTypeGroup");
+  if (source !== "qr" && !isDocTypeGroup(group)) return { error: "單據類型不正確" };
+  const docType = source === "qr" ? "einvoice" : docTypeForGroup(group as DocTypeGroup, null);
 
   const invoiceDate = str(formData, "invoiceDate");
   if (!DATE_RE.test(invoiceDate)) return { error: "請填寫日期(YYYY-MM-DD)" };
@@ -113,7 +118,8 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
     buyerTaxId,
     currency: str(formData, "currency") || "TWD",
     amount,
-    taxAmount: taxAmountRaw === "" ? null : taxAmountRaw,
+    // 國外單據不記稅額(core 的 taxAmountApplies);畫面上那一格是用 CSS 藏起來的,值可能還在
+    taxAmount: taxAmountRaw === "" || !taxAmountApplies(docType) ? null : taxAmountRaw,
     deductibility,
     categoryId: nullable(formData, "categoryId"),
     note: nullable(formData, "note"),
@@ -197,8 +203,19 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   // 辨識中就編輯,AI 回填時會蓋掉你剛打的字
   if (rec.recognitionStatus === "queued") return { error: "AI 辨識中,請稍候再編輯" };
 
-  const docType = str(formData, "docType");
-  if (!isDocType(docType)) return { error: "單據類型不正確" };
+  /*
+    畫面只給選「發票 / 國外單據」。掃碼進來的電子發票類型固定不能改;其餘的
+    同一類就保留原本的細分(AI 判成二聯式的不會因為按了儲存變成別的),規則在 core。
+  */
+  const group = str(formData, "docTypeGroup");
+  let docType: ReceiptDocType;
+  if (rec.docType === "einvoice") {
+    docType = "einvoice";
+  } else if (isDocTypeGroup(group)) {
+    docType = docTypeForGroup(group, rec.docType);
+  } else {
+    return { error: "單據類型不正確" };
+  }
 
   const invoiceDate = str(formData, "invoiceDate");
   if (!DATE_RE.test(invoiceDate)) return { error: "請填寫日期(YYYY-MM-DD)" };
@@ -206,7 +223,8 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   const amount = str(formData, "amount");
   if (!isValidAmount(amount)) return { error: "金額格式不正確" };
 
-  const taxAmountRaw = str(formData, "taxAmount");
+  // 國外單據不記稅額:那一格是用 CSS 藏起來的,送上來的值不看也不存
+  const taxAmountRaw = taxAmountApplies(docType) ? str(formData, "taxAmount") : "";
   if (taxAmountRaw !== "" && !isValidAmount(taxAmountRaw)) return { error: "稅額格式不正確" };
 
   const buyerTaxId = nullable(formData, "buyerTaxId");
@@ -256,7 +274,9 @@ export async function confirmReceipt(_prev: ActionState, formData: FormData): Pr
     .where(eq(receipts.id, id));
 
   revalidatePath(`/receipts/${id}`);
-  redirect(`/receipts/${id}`);
+  revalidatePath("/receipts");
+  // 確認完直接回上傳頁:報帳是一張接一張拍,下一步幾乎都是再傳一張
+  redirect("/receipts/new?confirmed=1");
 }
 
 /** 刪除單據;已匯出的不可刪。影像檔保留(鐵律 6:憑證只增不刪) */

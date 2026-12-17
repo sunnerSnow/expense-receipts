@@ -8,7 +8,7 @@ export function CreateCategoryForm() {
 
   return (
     <form action={action} className="card">
-      <h2>新增分類</h2>
+      <h3>新增分類</h3>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="c-code">代碼</label>

@@ -4,18 +4,21 @@ import { Mascot } from "../../../_components/Mascot";
 import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type {
-  Deductibility,
-  ReceiptDocType,
-  ReceiptSource,
-  ReceiptStatus,
-  RecognitionStatus,
+import {
+  DOC_TYPE_GROUPS,
+  docTypeGroup,
+  formatAmount,
+  type Deductibility,
+  type ReceiptDocType,
+  type ReceiptLineItem,
+  type ReceiptSource,
+  type ReceiptStatus,
+  type RecognitionStatus,
 } from "@expense-receipts/core";
 import {
   DEDUCTIBILITY_CHIP,
   DEDUCTIBILITY_LABELS,
-  DOC_TYPE_LABELS,
-  MANUAL_DOC_TYPES,
+  DOC_TYPE_GROUP_LABELS,
   SOURCE_LABELS,
   STATUS_CHIP,
   STATUS_LABELS,
@@ -44,6 +47,8 @@ export type ReceiptView = {
   currency: string;
   amount: string;
   taxAmount: string | null;
+  /** 單據上的品項明細(AI 讀出來的,只供核對,不進匯出) */
+  lineItems: ReceiptLineItem[];
   deductibility: Deductibility | null;
   categoryId: string | null;
   note: string | null;
@@ -58,10 +63,6 @@ export type ReceiptView = {
 };
 
 
-// 掃碼進來的電子發票也允許在明細頁改分類/備註,但類型固定為電子發票
-const docTypeOptions = (current: ReceiptDocType): ReceiptDocType[] =>
-  current === "einvoice" ? ["einvoice"] : MANUAL_DOC_TYPES;
-
 export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; categories: Category[] }) {
   const [editState, editAction, editing] = useActionState(updateReceipt, {} as ActionState);
   const [confirmState, confirmAction, confirming] = useActionState(confirmReceipt, {} as ActionState);
@@ -74,6 +75,34 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
   const router = useRouter();
 
   const recognizing = receipt.recognitionStatus === "queued";
+  // AI 單據在辨識出結果之前,類型欄位只是建單時的預設值
+  const typeKnown = !(
+    receipt.source === "ai" &&
+    (recognizing || (receipt.recognitionStatus === "failed" && Boolean(receipt.recognitionError)))
+  );
+
+  /*
+    「重新辨識」會出現在兩個地方之一,用的是同一個動作:
+    - 辨識失敗或卡住時,放在最上面的提示裡 —— 這時它是使用者最想按的東西,
+      不該要人滑過整張照片和表單到最下面才找得到
+    - 其他時候(辨識成功但想重跑)放在下方的次要動作列
+  */
+  const canRetry =
+    receipt.source === "ai" &&
+    receipt.status === "pending_review" &&
+    (!recognizing || receipt.recognitionStale);
+  const retryInBanner =
+    canRetry &&
+    ((recognizing && receipt.recognitionStale) ||
+      (receipt.recognitionStatus === "failed" && Boolean(receipt.recognitionError)));
+  const retryForm = (
+    <form action={retryAction}>
+      <input type="hidden" name="id" value={receipt.id} />
+      <button type="submit" className="btn btn-sm" disabled={retrying}>
+        {retrying ? "處理中…" : "重新辨識"}
+      </button>
+    </form>
+  );
   const readOnly = receipt.status === "exported" || recognizing;
   const warnings = receipt.recognitionWarnings ?? [];
 
@@ -98,7 +127,10 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         </div>
         <div className="row small">
           <span className="chip">{SOURCE_LABELS[receipt.source]}</span>
-          <span className="chip">{DOC_TYPE_LABELS[receipt.docType]}</span>
+          {/* 辨識還沒有結果時類型只是預設值,顯示出來會讓人以為已經判斷過了 */}
+          {typeKnown ? (
+            <span className="chip">{DOC_TYPE_GROUP_LABELS[docTypeGroup(receipt.docType)]}</span>
+          ) : null}
           {receipt.deductibility ? (
             <span className={DEDUCTIBILITY_CHIP[receipt.deductibility]}>
               {DEDUCTIBILITY_LABELS[receipt.deductibility]}
@@ -128,7 +160,9 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
       {recognizing && receipt.recognitionStale ? (
         <div className="banner banner-warn">
           <strong>辨識好像卡住了</strong>
-          <span>等了幾分鐘還沒有結果。按下面的「重新辨識」再試一次。</span>
+          <span>等了幾分鐘還沒有結果,再試一次。</span>
+          {retryInBanner ? retryForm : null}
+          {retryState.error ? <span className="error-text">{retryState.error}</span> : null}
         </div>
       ) : null}
 
@@ -136,7 +170,9 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         <div className="banner banner-danger">
           <strong>辨識失敗</strong>
           <span>{receipt.recognitionError}</span>
-          <span className="small">可以直接在下面手動填寫,或重新辨識一次。</span>
+          <span className="small">可以重新辨識一次,或直接在下面手動填寫。</span>
+          {retryInBanner ? retryForm : null}
+          {retryState.error ? <span className="error-text">{retryState.error}</span> : null}
         </div>
       ) : null}
 
@@ -162,6 +198,33 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         </div>
       ) : null}
 
+      {receipt.lineItems.length > 0 ? (
+        <section className="card">
+          <h2>品項明細</h2>
+          <div className="table-wrap">
+            <table className="table">
+              <tbody>
+                {receipt.lineItems.map((item, i) => (
+                  // 同一張單據可能有兩列一模一樣的品項,只能用位置當 key(清單不會重排)
+                  <tr key={i}>
+                    <td>{item.name}</td>
+                    <td className="num">
+                      {/* 折扣列是負數;formatAmount 只處理正數,負號自己加 */}
+                      {item.amount === null
+                        ? "—"
+                        : item.amount.startsWith("-")
+                          ? `−${formatAmount(item.amount.slice(1), receipt.currency)}`
+                          : formatAmount(item.amount, receipt.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <span className="field-hint">AI 從單據上讀出來的,供核對用;匯出清單不會帶這些品項。</span>
+        </section>
+      ) : null}
+
       {readOnly ? (
         <p className="banner">
           {recognizing
@@ -175,23 +238,21 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="docType">單據類型</label>
+              <label htmlFor="docTypeGroup">單據類型</label>
+              {/* 掃碼進來的電子發票類型固定(伺服器端也不收這一格,見 updateReceipt) */}
               <select
-                id="docType"
+                id="docTypeGroup"
                 className="select"
-                name="docType"
-                defaultValue={receipt.docType}
+                name="docTypeGroup"
+                defaultValue={docTypeGroup(receipt.docType)}
                 disabled={receipt.docType === "einvoice"}
               >
-                {docTypeOptions(receipt.docType).map((t) => (
-                  <option key={t} value={t}>
-                    {DOC_TYPE_LABELS[t]}
+                {DOC_TYPE_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {DOC_TYPE_GROUP_LABELS[g]}
                   </option>
                 ))}
               </select>
-              {receipt.docType === "einvoice" ? (
-                <input type="hidden" name="docType" value="einvoice" />
-              ) : null}
             </div>
             <div className="field">
               <label htmlFor="invoiceDate">日期</label>
@@ -218,8 +279,8 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
           </div>
 
           <div className="grid-2">
-            <div className="field">
-              <label htmlFor="amount">含稅金額({receipt.currency})</label>
+            <div className="field field-amount">
+              <label htmlFor="amount">總金額({receipt.currency})</label>
               <input
                 id="amount"
                 className="input"
@@ -230,7 +291,8 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
                 required
               />
             </div>
-            <div className="field">
+            {/* 選成國外單據時這一格用 CSS 藏起來(.field-tax),伺服器端也不存它的值 */}
+            <div className="field field-tax">
               <label htmlFor="taxAmount">稅額</label>
               <input
                 id="taxAmount"
@@ -315,16 +377,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
       {/* 次要動作放內容區;主要動作(確認入帳)在吸底列 */}
       <div className="row">
-        {receipt.source === "ai" &&
-        receipt.status === "pending_review" &&
-        (!recognizing || receipt.recognitionStale) ? (
-          <form action={retryAction}>
-            <input type="hidden" name="id" value={receipt.id} />
-            <button type="submit" className="btn btn-sm" disabled={retrying}>
-              {retrying ? "處理中…" : "重新辨識"}
-            </button>
-          </form>
-        ) : null}
+        {canRetry && !retryInBanner ? retryForm : null}
 
         {/* 已匯出的不可改(鐵律 5);不列入的單據不會被匯出,所以這裡不會出現「已匯出又想排除」 */}
         {receipt.status !== "exported" ? (
@@ -347,7 +400,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         ) : null}
       </div>
 
-      {retryState.error ? <p className="error-text">{retryState.error}</p> : null}
+      {retryState.error && !retryInBanner ? <p className="error-text">{retryState.error}</p> : null}
       {includeState.error ? <p className="error-text">{includeState.error}</p> : null}
       {deleteState.error ? <p className="error-text">{deleteState.error}</p> : null}
       {confirmState.error ? <p className="error-text">{confirmState.error}</p> : null}

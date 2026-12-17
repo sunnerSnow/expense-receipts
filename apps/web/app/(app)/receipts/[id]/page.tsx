@@ -42,6 +42,7 @@ export default async function ReceiptDetailPage({
         currency: rec.currency,
         amount: rec.amount,
         taxAmount: rec.taxAmount,
+        lineItems: rec.lineItems ?? [],
         deductibility: rec.deductibility,
         categoryId: rec.categoryId,
         note: rec.note,

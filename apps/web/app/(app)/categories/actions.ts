@@ -30,7 +30,7 @@ export async function createCategory(_prev: ActionState, formData: FormData): Pr
   const nextOrder = (maxRow[0]?.max ?? -1) + 1;
 
   await db.insert(categories).values({ code, name, sortOrder: nextOrder });
-  revalidatePath("/categories");
+  revalidatePath("/account");
   return {};
 }
 
@@ -42,7 +42,7 @@ export async function renameCategory(formData: FormData): Promise<void> {
   if (name === "") return;
 
   await getDb().update(categories).set({ name }).where(eq(categories.id, id));
-  revalidatePath("/categories");
+  revalidatePath("/account");
 }
 
 /** 啟用/停用切換。停用的分類不出現在選單,但既有單據關聯保留。plain form-action */
@@ -54,5 +54,5 @@ export async function toggleCategory(formData: FormData): Promise<void> {
   if (!current) return;
 
   await getDb().update(categories).set({ isActive: !current.isActive }).where(eq(categories.id, id));
-  revalidatePath("/categories");
+  revalidatePath("/account");
 }

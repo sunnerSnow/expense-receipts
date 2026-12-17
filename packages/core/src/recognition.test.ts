@@ -23,6 +23,7 @@ function raw(overrides: Partial<RawRecognition> = {}): RawRecognition {
     taxAmount: "50",
     categoryCode: "misc",
     summary: "辦公文具採購",
+    items: [],
     ...overrides,
   };
 }
@@ -194,10 +195,11 @@ describe("normalizeRecognition — 國外單據(海外出差)", () => {
       invoiceDate: "2026-07-05",
     });
 
-  it("泰國 7% VAT 不會被台灣 5% 的檢查誤判", () => {
+  it("國外單據不記稅額:模型回了也不收,也不拿去做任何稅額檢查", () => {
     const v = ok(thaiStarbucks());
+    expect(v.taxAmount).toBeNull();
     expect(v.warnings.some((w) => w.includes("5% 營業稅比例"))).toBe(false);
-    expect(v.taxAmount).toBe("22.24");
+    expect(v.warnings.some((w) => w.includes("稅額"))).toBe(false);
   });
 
   it("金額保留原幣、幣別保留 THB,並提醒需換算", () => {
@@ -233,8 +235,14 @@ describe("normalizeRecognition — 國外單據(海外出差)", () => {
     expect(v.warnings.some((w) => w.includes("不是 8 碼數字"))).toBe(true);
   });
 
-  it("稅額不小於總額的檢查不分國內外", () => {
+  it("國外單據的稅額就算不合理也不提醒(根本不收)", () => {
     const v = ok(raw({ docType: "foreign", currency: "THB", amount: "50", taxAmount: "50" }));
+    expect(v.taxAmount).toBeNull();
+    expect(v.warnings.some((w) => w.includes("不小於總額"))).toBe(false);
+  });
+
+  it("國內發票的稅額不小於總額時仍會提醒", () => {
+    const v = ok(raw({ amount: "50", taxAmount: "50" }));
     expect(v.warnings.some((w) => w.includes("不小於總額"))).toBe(true);
   });
 });
@@ -268,14 +276,14 @@ describe("normalizeRecognition — 分類、幣別、單據類型", () => {
 });
 
 describe("buildRecognitionJsonSchema", () => {
-  it("所有欄位都是 required 的字串(讀不到用空字串表達)", () => {
+  it("所有欄位都是 required;除了品項明細是陣列,其餘都是字串(讀不到用空字串表達)", () => {
     const schema = buildRecognitionJsonSchema(["travel"]) as {
       properties: Record<string, { type: string; enum?: string[] }>;
       required: string[];
     };
     expect(Object.keys(schema.properties).sort()).toEqual(schema.required.slice().sort());
     for (const [key, prop] of Object.entries(schema.properties)) {
-      expect(prop.type, key).toBe("string");
+      expect(prop.type, key).toBe(key === "items" ? "array" : "string");
     }
   });
 
@@ -342,5 +350,51 @@ describe("buildRecognitionPrompt", () => {
     const p = buildRecognitionPrompt({ categories: [], companyTaxId: null });
     expect(p).not.toContain("本公司統編為");
     expect(p).toContain("買方統編通常印在"); // 仍要求讀出買方統編
+  });
+});
+
+describe("normalizeRecognition — 品項明細", () => {
+  it("照單據列出的品項與金額收下來", () => {
+    const v = ok(
+      raw({
+        items: [
+          { name: "Caffe Latte  Tall", amount: "125.00" },
+          { name: "Croissant", amount: "95" },
+        ],
+      }),
+    );
+    expect(v.lineItems).toEqual([
+      { name: "Caffe Latte Tall", amount: "125.00" },
+      { name: "Croissant", amount: "95.00" },
+    ]);
+  });
+
+  it("金額讀不出來的列留著品名、金額留空;沒有品名的列丟掉", () => {
+    const v = ok(
+      raw({
+        items: [
+          { name: "計程車資", amount: "看不清" },
+          { name: "  ", amount: "30" },
+        ],
+      }),
+    );
+    expect(v.lineItems).toEqual([{ name: "計程車資", amount: null }]);
+  });
+
+  it("折扣列保留負號", () => {
+    const v = ok(raw({ items: [{ name: "會員折扣", amount: "-20" }] }));
+    expect(v.lineItems).toEqual([{ name: "會員折扣", amount: "-20.00" }]);
+  });
+
+  it("模型沒回品項、或回的不是陣列,都當成沒有品項", () => {
+    const { items: _omit, ...withoutItems } = raw();
+    expect(ok(withoutItems).lineItems).toEqual([]);
+    expect(ok({ ...raw(), items: "none" }).lineItems).toEqual([]);
+    expect(ok({ ...raw(), items: [null, "x", 3] }).lineItems).toEqual([]);
+  });
+
+  it("超過上限的品項不收", () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ name: `品項 ${i}`, amount: "1" }));
+    expect(ok(raw({ items: many })).lineItems).toHaveLength(60);
   });
 });
