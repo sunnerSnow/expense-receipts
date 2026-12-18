@@ -26,9 +26,20 @@ export interface DailySpend {
   excludedCents: number;
   /** 列入報帳的外幣單據張數。外幣不換算,所以**不計入**當日合計 */
   foreignCount: number;
+  /**
+   * 列入報帳的外幣合計,每個幣別一筆(依幣別代碼排序)。不換算、不跟上限比,
+   * 但要讓人看得到 —— 整天都是泰銖單據時,只顯示「NT$0」會讓人以為沒算到。
+   */
+  foreignTotals: CurrencyTotal[];
   /** 超過上限多少;沒超過或沒設上限時為 0 */
   overCents: number;
   isOver: boolean;
+}
+
+/** 某個幣別的合計(分) */
+export interface CurrencyTotal {
+  currency: string;
+  cents: number;
 }
 
 const BASE_CURRENCY = "TWD";
@@ -51,6 +62,7 @@ export function summarizeDailySpend(
   limitCents: number | null,
 ): DailySpend[] {
   const days = new Map<string, DailySpend>();
+  const foreignByDay = new Map<string, Map<string, number>>();
 
   for (const r of receipts) {
     if (!r.invoiceDate) continue;
@@ -62,6 +74,7 @@ export function summarizeDailySpend(
         totalCents: 0,
         excludedCents: 0,
         foreignCount: 0,
+        foreignTotals: [],
         overCents: 0,
         isOver: false,
       };
@@ -71,7 +84,12 @@ export function summarizeDailySpend(
 
     const currency = r.currency.trim() === "" ? BASE_CURRENCY : r.currency.trim().toUpperCase();
     if (currency !== BASE_CURRENCY) {
-      if (!r.excludedFromReport) day.foreignCount += 1;
+      if (!r.excludedFromReport) {
+        day.foreignCount += 1;
+        const byCurrency = foreignByDay.get(r.invoiceDate) ?? new Map<string, number>();
+        byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + amountToCents(r.amount));
+        foreignByDay.set(r.invoiceDate, byCurrency);
+      }
       continue;
     }
 
@@ -81,6 +99,9 @@ export function summarizeDailySpend(
   }
 
   const result = [...days.values()].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  for (const day of result) {
+    day.foreignTotals = sortedTotals(foreignByDay.get(day.date) ?? new Map());
+  }
   if (limitCents !== null) {
     for (const day of result) {
       day.overCents = Math.max(0, day.totalCents - limitCents);
@@ -88,6 +109,31 @@ export function summarizeDailySpend(
     }
   }
   return result;
+}
+
+function sortedTotals(byCurrency: Map<string, number>): CurrencyTotal[] {
+  return [...byCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, cents]) => ({ currency, cents }));
+}
+
+/**
+ * 把幾天的列入報帳金額加總成「每個幣別一筆」,台幣排最前面、外幣依代碼排序。
+ *
+ * 台幣是 0 而且有外幣時不列台幣那一筆(整趟都在國外,「NT$0」只是雜訊);
+ * 什麼都沒有時回一筆台幣 0,畫面上才有數字可以顯示。
+ */
+export function totalsByCurrency(days: readonly DailySpend[]): CurrencyTotal[] {
+  let twd = 0;
+  const foreign = new Map<string, number>();
+  for (const day of days) {
+    twd += day.totalCents;
+    for (const t of day.foreignTotals) {
+      foreign.set(t.currency, (foreign.get(t.currency) ?? 0) + t.cents);
+    }
+  }
+  const rest = sortedTotals(foreign);
+  return twd > 0 || rest.length === 0 ? [{ currency: BASE_CURRENCY, cents: twd }, ...rest] : rest;
 }
 
 export type DailyLimitInput =

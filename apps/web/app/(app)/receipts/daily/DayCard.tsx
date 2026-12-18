@@ -2,7 +2,12 @@
 
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { formatAmount, formatCents, summarizeDailySpend } from "@expense-receipts/core";
+import {
+  formatAmount,
+  formatCents,
+  summarizeDailySpend,
+  totalsByCurrency,
+} from "@expense-receipts/core";
 import { saveDayExclusions, type DayActionState } from "./actions";
 
 export interface DayRow {
@@ -59,6 +64,8 @@ export function DayCard({
   const totalCents = day?.totalCents ?? 0;
   const overCents = day?.overCents ?? 0;
   const isOver = day?.isOver ?? false;
+  // 這一天各幣別的合計:整天都是外幣時顯示外幣金額,不是「NT$0」
+  const totals = totalsByCurrency(day ? [day] : []);
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
@@ -94,10 +101,12 @@ export function DayCard({
       </div>
 
       <div className="stats">
-        <div className="stat">
-          <span className="stat-label">列入報帳</span>
-          <span className="stat-value">{formatCents(totalCents)}</span>
-        </div>
+        {totals.map((t) => (
+          <div className="stat" key={t.currency}>
+            <span className="stat-label">列入報帳{totals.length > 1 ? `(${t.currency === "TWD" ? "台幣" : t.currency})` : ""}</span>
+            <span className="stat-value">{formatAmount((t.cents / 100).toFixed(2), t.currency)}</span>
+          </div>
+        ))}
         {limitCents !== null ? (
           <div className="stat">
             <span className="stat-label">{isOver ? "超出" : "還可以報"}</span>
@@ -158,9 +167,9 @@ export function DayCard({
         })}
       </ul>
 
-      {day && day.foreignCount > 0 ? (
+      {limitCents !== null && day && day.foreignCount > 0 ? (
         <p className="small muted">
-          外幣單據({day.foreignCount} 張)不換算台幣,沒有算進這一天的合計。
+          當日上限是台幣金額:外幣單據({day.foreignCount} 張)不換算,沒有跟上限比。
         </p>
       ) : null}
 

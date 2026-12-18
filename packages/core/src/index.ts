@@ -77,20 +77,26 @@ export {
 export {
   parseDailyLimit,
   summarizeDailySpend,
+  totalsByCurrency,
   DAILY_LIMIT_MAX_CENTS,
+  type CurrencyTotal,
   type DailyLimitInput,
   type DailySpend,
   type ReceiptForDailyLimit,
 } from "./daily-limit";
 export {
   DATE_RANGE_MAX_DAYS,
+  calendarMonthDays,
   dateRangeDays,
   dateRangeSlug,
   formatDateRange,
   isCalendarDate,
   monthToDateRange,
   parseDateRange,
+  pickRangeDay,
+  shiftMonth,
   type DateRange,
+  type DateRangeDraft,
   type DateRangeResult,
 } from "./date-range";
 export {

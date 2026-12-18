@@ -86,3 +86,44 @@ export function formatDateRange(range: DateRange): string {
 export function dateRangeSlug(range: DateRange): string {
   return range.start === range.end ? range.start : `${range.start}_${range.end}`;
 }
+
+/** `YYYY-MM` 往後(正數)或往前(負數)移幾個月 */
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * 月曆的格子:一週從週日開始,每格是 `YYYY-MM-DD`,不屬於這個月的位置是 null。
+ * 長度一定是 7 的倍數;月份格式不對時回空陣列。
+ */
+export function calendarMonthDays(month: string): (string | null)[] {
+  const range = monthToDateRange(month);
+  if (!range) return [];
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const count = Number(range.end.slice(8));
+  const cells: (string | null)[] = Array.from({ length: lead }, () => null);
+  for (let d = 1; d <= count; d += 1) cells.push(`${month}-${String(d).padStart(2, "0")}`);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+/** 在月曆上選到一半的區間:只點了一天時 `end` 是 null */
+export interface DateRangeDraft {
+  start: string;
+  end: string | null;
+}
+
+/**
+ * 在月曆上點一天之後,選取變成什麼。
+ *
+ * - 還沒選、或已經選好一段:這一天當新的起點(重新選)
+ * - 已經點了起點:這一天當終點;點到比起點早的日子就自動對調
+ * - 同一天點兩下 = 只選那一天
+ */
+export function pickRangeDay(draft: DateRangeDraft | null, day: string): DateRangeDraft {
+  if (!draft || draft.end !== null) return { start: day, end: null };
+  return day < draft.start ? { start: day, end: draft.start } : { start: draft.start, end: day };
+}

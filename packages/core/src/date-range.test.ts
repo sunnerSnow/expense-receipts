@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   DATE_RANGE_MAX_DAYS,
+  calendarMonthDays,
   dateRangeDays,
   dateRangeSlug,
   formatDateRange,
   isCalendarDate,
   monthToDateRange,
   parseDateRange,
+  pickRangeDay,
+  shiftMonth,
 } from "./date-range";
 import { exportRangeFileName } from "./export";
 
@@ -96,5 +99,50 @@ describe("區間的顯示與檔名", () => {
     const trip = { start: "2026-11-20", end: "2026-12-03" };
     expect(exportRangeFileName(trip, "csv")).toBe("報帳清單_2026-11-20_2026-12-03.csv");
     expect(exportRangeFileName(trip, "zip")).toBe("報帳憑證_2026-11-20_2026-12-03.zip");
+  });
+});
+
+describe("月曆", () => {
+  it("shiftMonth 跨年也對", () => {
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftMonth("2026-06", 0)).toBe("2026-06");
+    expect(shiftMonth("2026-03", -14)).toBe("2025-01");
+  });
+
+  it("calendarMonthDays:從週日開始排,前後補空格,長度是 7 的倍數", () => {
+    // 2026-12-01 是週二
+    const dec = calendarMonthDays("2026-12");
+    expect(dec.slice(0, 3)).toEqual([null, null, "2026-12-01"]);
+    expect(dec.filter(Boolean)).toHaveLength(31);
+    expect(dec.length % 7).toBe(0);
+    expect(dec[dec.indexOf("2026-12-31") + 1]).toBeNull();
+
+    // 2026-02-01 是週日、28 天:剛好四週,不用補
+    const feb = calendarMonthDays("2026-02");
+    expect(feb[0]).toBe("2026-02-01");
+    expect(feb).toHaveLength(28);
+
+    expect(calendarMonthDays("2028-02").filter(Boolean)).toHaveLength(29);
+    expect(calendarMonthDays("2026-13")).toEqual([]);
+  });
+
+  it("pickRangeDay:第一下是起點,第二下是終點", () => {
+    const first = pickRangeDay(null, "2026-11-20");
+    expect(first).toEqual({ start: "2026-11-20", end: null });
+    expect(pickRangeDay(first, "2026-12-03")).toEqual({ start: "2026-11-20", end: "2026-12-03" });
+  });
+
+  it("pickRangeDay:第二下比起點早就對調;同一天點兩下是單日", () => {
+    const first = { start: "2026-12-10", end: null };
+    expect(pickRangeDay(first, "2026-12-05")).toEqual({ start: "2026-12-05", end: "2026-12-10" });
+    expect(pickRangeDay(first, "2026-12-10")).toEqual({ start: "2026-12-10", end: "2026-12-10" });
+  });
+
+  it("pickRangeDay:已經選好一段時,再點就是重新選", () => {
+    expect(pickRangeDay({ start: "2026-12-01", end: "2026-12-31" }, "2026-12-15")).toEqual({
+      start: "2026-12-15",
+      end: null,
+    });
   });
 });

@@ -2,9 +2,11 @@ import Link from "next/link";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import {
+  formatAmount,
   formatCents,
   formatDateRange,
   summarizeDailySpend,
+  totalsByCurrency,
   type DateRange,
 } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
@@ -58,7 +60,7 @@ export default async function DailyPage({
     limitCents,
   );
   const overDays = days.filter((d) => d.isOver);
-  const rangeTotalCents = days.reduce((sum, d) => sum + d.totalCents, 0);
+  const rangeTotals = totalsByCurrency(days);
   const rangeCount = days.reduce((sum, d) => sum + d.count, 0);
 
   const rowsByDate = new Map<string, DayRow[]>();
@@ -90,7 +92,7 @@ export default async function DailyPage({
         </p>
       ) : null}
 
-      <RangeForm action="/receipts/daily" range={range} idPrefix="d" />
+      <RangeForm key={rangeQuery(range)} action="/receipts/daily" range={range} today={today} />
       <div className="row small">
         <span className="muted">快速選</span>
         <Link href={`/receipts/daily?from=${today}&to=${today}`} className="chip">
@@ -108,13 +110,19 @@ export default async function DailyPage({
             <span className="stat-label">單據</span>
             <span className="stat-value">{rangeCount}</span>
           </div>
-          <div className="stat">
-            <span className="stat-label">列入報帳合計(台幣)</span>
-            <span className="stat-value">{formatCents(rangeTotalCents)}</span>
-          </div>
+          {rangeTotals.map((t) => (
+            <div className="stat" key={t.currency}>
+              <span className="stat-label">
+                列入報帳合計({t.currency === "TWD" ? "台幣" : t.currency})
+              </span>
+              <span className="stat-value">
+                {formatAmount((t.cents / 100).toFixed(2), t.currency)}
+              </span>
+            </div>
+          ))}
         </div>
         <p className="small muted">
-          合計只算列入報帳的台幣單據。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
+          合計只算列入報帳的單據,各幣別分開算、不換算。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
         </p>
         <Link href={`/exports?${rangeQuery(range)}`} className="btn btn-sm">
           匯出這段期間
@@ -144,7 +152,8 @@ export default async function DailyPage({
           </p>
         ) : (
           <p className="small muted">
-            只算列入報帳的台幣單據。上限是提醒,不會擋住匯出 —— 超過時要不要剔掉由你決定。
+            上限是台幣金額,只跟列入報帳的台幣單據比;外幣單據不換算,不會算進去。上限是提醒,不會擋住匯出
+            —— 超過時要不要剔掉由你決定。
           </p>
         )}
         {user.role === "admin" ? (

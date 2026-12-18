@@ -97,6 +97,7 @@ export async function generateExport(deps: {
       docType: receipts.docType,
       invoiceNumber: receipts.invoiceNumber,
       sellerName: receipts.sellerName,
+      sellerNameZh: receipts.sellerNameZh,
       sellerTaxId: receipts.sellerTaxId,
       buyerTaxId: receipts.buyerTaxId,
       currency: receipts.currency,

@@ -10,7 +10,12 @@ import {
 } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { findOverLimitDays } from "@/lib/daily-limit";
-import { currentMonthRange, rangeQuery, readRequestedRange } from "@/lib/date-range";
+import {
+  currentMonthRange,
+  rangeQuery,
+  readRequestedRange,
+  todayInTaipei,
+} from "@/lib/date-range";
 import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
 
@@ -153,7 +158,7 @@ export default async function ExportsPage({
         </p>
       ) : null}
 
-      <RangeForm action="/exports" range={range} idPrefix="e" />
+      <RangeForm key={rangeQuery(range)} action="/exports" range={range} today={todayInTaipei()} />
 
       <section className="card">
         <h2 className="tnum">{label}</h2>

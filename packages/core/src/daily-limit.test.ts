@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseDailyLimit, summarizeDailySpend, type ReceiptForDailyLimit } from "./daily-limit";
+import {
+  parseDailyLimit,
+  summarizeDailySpend,
+  totalsByCurrency,
+  type ReceiptForDailyLimit,
+} from "./daily-limit";
 
 function r(
   invoiceDate: string | null,
@@ -89,5 +94,51 @@ describe("parseDailyLimit", () => {
 
   it("上界本身可以接受", () => {
     expect(parseDailyLimit("1000000")).toEqual({ ok: true, cents: 100_000_000 });
+  });
+});
+
+describe("外幣合計", () => {
+  const thb = { currency: "THB" };
+
+  it("每天的外幣依幣別各自加總,不列入的不算,也不跟上限比", () => {
+    const [day] = summarizeDailySpend(
+      [
+        r("2026-09-07", "145", thb),
+        r("2026-09-07", "1410.50", { currency: "thb " }),
+        r("2026-09-07", "900", { currency: "THB", excludedFromReport: true }),
+        r("2026-09-07", "20", { currency: "USD" }),
+        r("2026-09-07", "300"),
+      ],
+      10000,
+    );
+    expect(day?.foreignTotals).toEqual([
+      { currency: "THB", cents: 155550 },
+      { currency: "USD", cents: 2000 },
+    ]);
+    // 上限只跟台幣比:泰銖再多也不算超過
+    expect(day).toMatchObject({ totalCents: 30000, isOver: true, overCents: 20000, foreignCount: 3 });
+  });
+
+  it("沒有外幣的日子是空陣列", () => {
+    const [day] = summarizeDailySpend([r("2026-12-10", "100")], null);
+    expect(day?.foreignTotals).toEqual([]);
+  });
+
+  it("totalsByCurrency:跨天加總,台幣在前、外幣依代碼排序", () => {
+    const days = summarizeDailySpend(
+      [r("2026-09-06", "1410", thb), r("2026-09-07", "145", thb), r("2026-09-07", "50"), r("2026-09-07", "9", { currency: "JPY" })],
+      null,
+    );
+    expect(totalsByCurrency(days)).toEqual([
+      { currency: "TWD", cents: 5000 },
+      { currency: "JPY", cents: 900 },
+      { currency: "THB", cents: 155500 },
+    ]);
+  });
+
+  it("totalsByCurrency:只有外幣時不列台幣 0;什麼都沒有時回台幣 0", () => {
+    const days = summarizeDailySpend([r("2026-09-07", "145", thb)], null);
+    expect(totalsByCurrency(days)).toEqual([{ currency: "THB", cents: 14500 }]);
+    expect(totalsByCurrency([])).toEqual([{ currency: "TWD", cents: 0 }]);
   });
 });

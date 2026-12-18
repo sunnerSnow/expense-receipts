@@ -14,6 +14,7 @@ function rec(over: Partial<ReceiptForExport> = {}): ReceiptForExport {
     docType: "triplicate",
     invoiceNumber: "AB12345678",
     sellerName: "大安文具行",
+    sellerNameZh: null,
     sellerTaxId: "12345675",
     buyerTaxId: "53212539",
     currency: "TWD",
@@ -180,7 +181,7 @@ describe("toCsv", () => {
     const csv = toCsv(buildExportRows([rec({ note })]));
     expect(csv).toContain('"a,b ""c"" d'); // 引號成對加倍、整欄包引號
     const row = parseCsv(csv)[1];
-    expect(row?.[13]).toBe(note); // 解析回來與原值完全一致
+    expect(row?.[EXPORT_COLUMNS.indexOf("摘要")]).toBe(note); // 解析回來與原值完全一致
     expect(row).toHaveLength(EXPORT_COLUMNS.length); // 欄位數沒被逗號/換行破壞
   });
 
@@ -196,10 +197,29 @@ describe("toCsv", () => {
     const rows = parseCsv(csv);
     const subtotals = rows.filter((r) => r[0] === "小計");
     expect(subtotals).toHaveLength(2);
-    expect(subtotals[0]?.[7]).toBe("TWD");
-    expect(subtotals[0]?.[8]).toBe("1000.00");
-    expect(subtotals[1]?.[7]).toBe("THB");
-    expect(subtotals[1]?.[8]).toBe("340.00");
+    const currencyCol = EXPORT_COLUMNS.indexOf("幣別");
+    const amountCol = EXPORT_COLUMNS.indexOf("金額");
+    expect(subtotals[0]?.[currencyCol]).toBe("TWD");
+    expect(subtotals[0]?.[amountCol]).toBe("1000.00");
+    expect(subtotals[1]?.[currencyCol]).toBe("THB");
+    expect(subtotals[1]?.[amountCol]).toBe("340.00");
+  });
+
+  it("賣方名稱的中文在原文的下一欄;沒有翻譯時留空", () => {
+    const rows = parseCsv(
+      toCsv(
+        buildExportRows([
+          rec({ sellerName: "Starbucks Coffee", sellerNameZh: "星巴克" }),
+          rec({ id: "2", sellerName: "大安文具行", sellerNameZh: null }),
+        ]),
+      ),
+    );
+    const nameCol = EXPORT_COLUMNS.indexOf("賣方名稱");
+    expect(EXPORT_COLUMNS[nameCol + 1]).toBe("賣方名稱(中文)");
+    const starbucks = rows.find((r) => r[nameCol] === "Starbucks Coffee");
+    const local = rows.find((r) => r[nameCol] === "大安文具行");
+    expect(starbucks?.[nameCol + 1]).toBe("星巴克");
+    expect(local?.[nameCol + 1]).toBe("");
   });
 });
 

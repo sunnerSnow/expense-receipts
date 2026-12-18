@@ -546,11 +546,97 @@ details.card-flat {
   grid-column: 1 / -1;
 }
 
-/* 選日期區間的表單(每日明細、匯出頁共用):兩個日期並排,下面一顆整寬的按鈕 */
-.range-form {
+/*
+  選日期區間(每日明細、匯出頁共用):平常收成一列,點開是一張可以直接點的月曆。
+*/
+.range-current {
+  margin-left: 0.5rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.range-body {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+}
+
+.cal-nav {
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid var(--outline);
+  border-radius: var(--radius-btn);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 2px;
+}
+
+.cal-weekday {
+  padding-bottom: 0.25rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+/* 一格一天:高度 44px 是手指點得準的下限。選取中的日子連成一條黃色的帶子 */
+.cal-day {
+  height: 44px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cal-day[data-today="true"] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.cal-day[data-state="in"] {
+  background: var(--y-soft);
+}
+
+.cal-day[data-state="start"],
+.cal-day[data-state="end"],
+.cal-day[data-state="single"] {
+  background: var(--y);
+  border-color: var(--outline);
+  color: var(--on-y);
+}
+
+.cal-day[data-state="start"] {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+.cal-day[data-state="end"] {
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+}
+
+.cal-day[data-state="single"] {
+  border-radius: var(--radius-pill);
 }
 
 .grid-2 {

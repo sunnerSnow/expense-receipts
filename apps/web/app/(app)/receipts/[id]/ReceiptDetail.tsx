@@ -284,7 +284,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               defaultValue={receipt.sellerName ?? ""}
             />
             {receipt.sellerNameZh ? (
-              <span className="field-hint">中文:{receipt.sellerNameZh}(AI 翻譯,匯出清單用的是上面的原文)</span>
+              <span className="field-hint">中文:{receipt.sellerNameZh}(AI 翻譯;匯出清單會同時帶原文與這個中文名稱)</span>
             ) : null}
           </div>
 

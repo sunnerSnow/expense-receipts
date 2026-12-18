@@ -19,6 +19,8 @@ export interface ReceiptForExport {
   docType: ReceiptDocType;
   invoiceNumber: string | null;
   sellerName: string | null;
+  /** 賣方名稱的繁體中文(AI 翻的);沒有時是 null */
+  sellerNameZh: string | null;
   sellerTaxId: string | null;
   buyerTaxId: string | null;
   currency: string;
@@ -39,6 +41,8 @@ export interface ExportRow {
   docTypeLabel: string;
   invoiceNumber: string;
   sellerName: string;
+  /** 賣方名稱的中文;原文就是中文或沒有翻譯時為空字串 */
+  sellerNameZh: string;
   sellerTaxId: string;
   buyerTaxId: string;
   currency: string;
@@ -86,6 +90,7 @@ export const EXPORT_COLUMNS = [
   "單據類型",
   "發票號碼",
   "賣方名稱",
+  "賣方名稱(中文)",
   "賣方統編",
   "買方統編",
   "幣別",
@@ -141,6 +146,7 @@ export function buildExportRows(receipts: readonly ReceiptForExport[]): ExportBu
       docTypeLabel: DOC_TYPE_LABELS[r.docType],
       invoiceNumber: r.invoiceNumber ?? "",
       sellerName: r.sellerName ?? "",
+      sellerNameZh: r.sellerNameZh ?? "",
       sellerTaxId: r.sellerTaxId ?? "",
       buyerTaxId: r.buyerTaxId ?? "",
       currency,
@@ -192,6 +198,7 @@ export function toCsv(bundle: ExportBundle): string {
         r.docTypeLabel,
         r.invoiceNumber,
         r.sellerName,
+        r.sellerNameZh,
         r.sellerTaxId,
         r.buyerTaxId,
         r.currency,
@@ -212,8 +219,9 @@ export function toCsv(bundle: ExportBundle): string {
   for (const [currency, total] of Object.entries(bundle.currencyTotals)) {
     const row = new Array<string>(EXPORT_COLUMNS.length).fill("");
     row[0] = "小計";
-    row[7] = currency;
-    row[8] = total;
+    // 用欄名找位置,不寫死第幾欄:中間加欄位時小計才不會跑到別的欄位底下
+    row[EXPORT_COLUMNS.indexOf("幣別")] = currency;
+    row[EXPORT_COLUMNS.indexOf("金額")] = total;
     lines.push(row.map(csvField).join(","));
   }
 

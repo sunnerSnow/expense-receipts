@@ -34,7 +34,7 @@ users ──< receipts >── categories
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
 | `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
 | `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進統計、匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
-| `seller_name_zh` | 賣方名稱的繁體中文(AI 翻的,給人看);`seller_name` 保留單據原文,匯出清單用原文。店名被人改過就清掉 |
+| `seller_name_zh` | 賣方名稱的繁體中文(AI 翻的,給人看);`seller_name` 保留單據原文。匯出清單兩個都帶:「賣方名稱」是原文,「賣方名稱(中文)」是這一欄。店名被人改過就清掉 |
 | `line_items` | 單據上的品項明細 `[{name, translation, amount}]`(AI 辨識讀出來的;name 是原文,translation 是繁體中文翻譯、原文已是中文時為 null;amount 讀不出為 null、折扣為負數)。只在明細頁顯示供核對,**不進匯出清單**;重新辨識時整份換掉;目前不能手動編輯 |
 | `raw_data` | 辨識原始資料(QR 原文,或 AI 的供應商/模型/token 用量/回傳 JSON),追溯用 |
 | `recognition_status` | none / queued / succeeded / failed —— AI 辨識的進度,與 `status` 分離 |
