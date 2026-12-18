@@ -34,11 +34,11 @@ export async function requestExport(
   // 超過當日上限不擋匯出,但匯出是終態 —— 要使用者明講「我知道」才做。
   // 在這裡重算一次,不信任畫面:勾選框可能是在別人加了單據之前載入的
   const overLimit = await findOverLimitDays(range);
-  if (overLimit.days.length > 0 && formData.get("ackOverLimit") !== "on") {
+  if (overLimit.length > 0 && formData.get("ackOverLimit") !== "on") {
     // 重新整理這一頁:畫面是在超過之前載入的話,上面根本沒有「我知道」可以勾
     revalidatePath("/exports");
     return {
-      error: `${label} 有 ${overLimit.days.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
+      error: `${label} 有 ${overLimit.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
     };
   }
 

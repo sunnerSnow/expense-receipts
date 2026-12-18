@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { amountToCents, formatAmount, formatCents, isValidAmount } from "./money";
+import {
+  amountToCents,
+  formatAmount,
+  formatCents,
+  formatCurrencyCents,
+  isValidAmount,
+} from "./money";
 
 describe("formatAmount", () => {
   it("台幣掛 NT$ 前綴", () => {
@@ -63,5 +69,15 @@ describe("formatCents", () => {
   });
   it("負數加負號", () => {
     expect(formatCents(-105000)).toBe("-NT$1,050");
+  });
+});
+
+describe("formatCurrencyCents", () => {
+  it("台幣掛 NT$,外幣掛代碼,不混用", () => {
+    expect(formatCurrencyCents(105000, "TWD")).toBe("NT$1,050");
+    expect(formatCurrencyCents(105000, "")).toBe("NT$1,050");
+    expect(formatCurrencyCents(171000, "thb")).toBe("THB 1,710");
+    expect(formatCurrencyCents(150, "USD")).toBe("USD 1.50");
+    expect(formatCurrencyCents(0, "THB")).toBe("THB 0");
   });
 });

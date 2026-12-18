@@ -11,6 +11,7 @@ import {
 } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { findOverLimitDays, monthBounds } from "@/lib/daily-limit";
+import { OverLimitChips } from "../../_components/OverLimitChips";
 import { monthToDateRange } from "@expense-receipts/core";
 import {
   DEDUCTIBILITY_CHIP,
@@ -175,23 +176,15 @@ export default async function ReceiptsPage({
       ) : null}
 
       {/* 超過當日上限的提醒:只提醒、不擋,到每日明細去決定哪幾張不要報 */}
-      {overLimit.days.length > 0 ? (
+      {overLimit.length > 0 ? (
         <p className="banner banner-danger" role="alert">
           <strong>
-            {month} 有 {overLimit.days.length} 天超過當日上限
-            {overLimit.limitCents !== null ? `(${formatCents(overLimit.limitCents)})` : ""}
+            {month} 有 {overLimit.length} 天超過當日上限
           </strong>
-          <span className="row small">
-            {overLimit.days.map((d) => (
-              <Link
-                key={d.date}
-                href={`/receipts/daily?month=${month}#d-${d.date}`}
-                className="chip chip-danger tnum"
-              >
-                {d.date.slice(5).replace("-", "/")} 超出 {formatCents(d.overCents)}
-              </Link>
-            ))}
-          </span>
+          <OverLimitChips
+            days={overLimit}
+            hrefFor={(date) => `/receipts/daily?month=${month}#d-${date}`}
+          />
         </p>
       ) : null}
 

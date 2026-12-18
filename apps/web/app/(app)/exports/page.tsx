@@ -16,6 +16,7 @@ import {
   readRequestedRange,
   todayInTaipei,
 } from "@/lib/date-range";
+import { OverLimitChips } from "../../_components/OverLimitChips";
 import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
 
@@ -206,26 +207,18 @@ export default async function ExportsPage({
         </p>
       ) : null}
 
-      {overLimit.days.length > 0 ? (
+      {overLimit.length > 0 ? (
         <p className="banner banner-danger" role="alert">
           <strong>
-            這段期間有 {overLimit.days.length} 天超過當日上限
-            {overLimit.limitCents !== null ? `(${formatCents(overLimit.limitCents)})` : ""}
+            這段期間有 {overLimit.length} 天超過當日上限
           </strong>
           <span className="small">
             匯出之後就不能再改。要剔掉哪幾張先到每日明細勾選;維持原樣也可以,由你決定。
           </span>
-          <span className="row small">
-            {overLimit.days.map((d) => (
-              <Link
-                key={d.date}
-                href={`/receipts/daily?${rangeQuery(range)}#d-${d.date}`}
-                className="chip chip-danger tnum"
-              >
-                {d.date.slice(5).replace("-", "/")} 超出 {formatCents(d.overCents)}
-              </Link>
-            ))}
-          </span>
+          <OverLimitChips
+            days={overLimit}
+            hrefFor={(date) => `/receipts/daily?${rangeQuery(range)}#d-${date}`}
+          />
         </p>
       ) : null}
 
@@ -234,7 +227,7 @@ export default async function ExportsPage({
         to={range.end}
         label={label}
         count={summary.count}
-        overLimitDays={overLimit.days.length}
+        overLimitDays={overLimit.length}
       />
 
       <h2>匯出紀錄</h2>

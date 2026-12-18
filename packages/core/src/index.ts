@@ -67,7 +67,13 @@ export {
 } from "./login-throttle";
 export { toStorageKey } from "./storage-path";
 export { DEFAULT_CATEGORIES, type CategorySeed } from "./categories";
-export { amountToCents, formatAmount, formatCents, isValidAmount } from "./money";
+export {
+  amountToCents,
+  formatAmount,
+  formatCents,
+  formatCurrencyCents,
+  isValidAmount,
+} from "./money";
 export {
   summarizeReceipts,
   type CategorySubtotal,
@@ -75,12 +81,17 @@ export {
   type ReceiptSummary,
 } from "./stats";
 export {
+  isCurrencyCode,
+  limitCurrencies,
+  normalizeCurrency,
   parseDailyLimit,
   summarizeDailySpend,
   totalsByCurrency,
   DAILY_LIMIT_MAX_CENTS,
+  type CurrencySpend,
   type CurrencyTotal,
   type DailyLimitInput,
+  type DailyLimits,
   type DailySpend,
   type ReceiptForDailyLimit,
 } from "./daily-limit";

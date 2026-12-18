@@ -174,20 +174,42 @@ export const loginAttempts = pgTable(
 /**
  * 整個系統共用的設定,只有一列(`id` 固定是 1,由 CHECK 保證)。
  *
- * 目前只有當日上限。它是「公司的規定」而不是個人偏好,所以不掛在 users 上 ——
- * 單據列表與月結本來就是所有人共用同一份。
+ * 目前沒有在用的欄位(當日上限搬到 `daily_limits` 了),表留著給之後的設定用。
  */
 export const appSettings = pgTable(
   "app_settings",
   {
     id: integer("id").primaryKey().default(1),
     /**
-     * 當日上限(台幣)。NULL = 不設上限。
-     * 只是提醒,不擋任何動作(規則在 core 的 `summarizeDailySpend`)。
+     * 舊的當日上限(只有台幣一個數字)。**已不使用** —— 上限改成每個幣別各一筆,
+     * 存在 `daily_limits`(migration 0009 把這裡的值搬過去了)。欄位留著不刪:
+     * 已套用的 migration 不改,刪欄位也會讓部署中的舊版程式壞掉。
      */
     dailyLimit: numeric("daily_limit", { precision: 12, scale: 2 }),
     updatedBy: uuid("updated_by").references(() => users.id),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("app_settings_singleton", sql`${t.id} = 1`)],
+);
+
+/**
+ * 當日上限,每個幣別一列:上限跟著單據的幣別走,不換算匯率(台灣的發票跟台幣的
+ * 上限比,泰國的收據跟泰銖的上限比)。沒有那個幣別的列 = 那個幣別沒有上限。
+ *
+ * 這是「公司的規定」而不是個人偏好,所以不掛在 users 上;只有管理者能改。
+ * 只是提醒,不擋任何動作(規則在 core 的 `summarizeDailySpend`)。
+ */
+export const dailyLimits = pgTable(
+  "daily_limits",
+  {
+    /** 幣別代碼,三個大寫英文字母(如 TWD、THB) */
+    currency: text("currency").primaryKey(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("daily_limits_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("daily_limits_amount_positive", sql`${t.amount} > 0`),
+  ],
 );

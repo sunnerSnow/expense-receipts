@@ -4,9 +4,10 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import Link from "next/link";
 import {
   formatAmount,
-  formatCents,
+  formatCurrencyCents,
   summarizeDailySpend,
-  totalsByCurrency,
+  type CurrencySpend,
+  type DailyLimits,
 } from "@expense-receipts/core";
 import { saveDayExclusions, type DayActionState } from "./actions";
 
@@ -25,6 +26,10 @@ export interface DayRow {
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
+function currencyName(code: string): string {
+  return code === "TWD" ? "台幣" : code;
+}
+
 /** `YYYY-MM-DD` 是星期幾。用 UTC 解析再用 UTC 讀,不受瀏覽器時區影響(伺服器與瀏覽器算出來要一樣) */
 function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? "";
@@ -41,11 +46,12 @@ function weekdayOf(date: string): string {
 export function DayCard({
   date,
   rows,
-  limitCents,
+  limits,
 }: {
   date: string;
   rows: DayRow[];
-  limitCents: number | null;
+  /** 各幣別的當日上限(幣別 → 分) */
+  limits: DailyLimits;
 }) {
   const [excluded, setExcluded] = useState(
     () => new Set(rows.filter((r) => r.excluded).map((r) => r.id)),
@@ -59,13 +65,12 @@ export function DayCard({
       currency: r.currency,
       excludedFromReport: excluded.has(r.id),
     })),
-    limitCents,
+    limits,
   );
-  const totalCents = day?.totalCents ?? 0;
-  const overCents = day?.overCents ?? 0;
   const isOver = day?.isOver ?? false;
-  // 這一天各幣別的合計:整天都是外幣時顯示外幣金額,不是「NT$0」
-  const totals = totalsByCurrency(day ? [day] : []);
+  // 這一天有列入報帳金額的幣別;整個幣別都被勾掉時仍留著有上限的,才看得到「還可以報」
+  const active = (day?.currencies ?? []).filter((c) => c.totalCents > 0 || c.limitCents !== null);
+  const spends: CurrencySpend[] = active.length > 0 ? active : (day?.currencies ?? []).slice(0, 1);
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
@@ -100,38 +105,51 @@ export function DayCard({
         {isOver ? <span className="chip chip-danger">超過上限</span> : null}
       </div>
 
-      <div className="stats">
-        {totals.map((t) => (
-          <div className="stat" key={t.currency}>
-            <span className="stat-label">列入報帳{totals.length > 1 ? `(${t.currency === "TWD" ? "台幣" : t.currency})` : ""}</span>
-            <span className="stat-value">{formatAmount((t.cents / 100).toFixed(2), t.currency)}</span>
+      {/* 每個幣別一段:合計、離上限還有多少、進度條。幣別之間不換算、各比各的 */}
+      {spends.map((c) => (
+        <div className="day-currency" key={c.currency}>
+          <div className="stats">
+            <div className="stat">
+              <span className="stat-label">
+                列入報帳{spends.length > 1 ? `(${currencyName(c.currency)})` : ""}
+              </span>
+              <span className="stat-value">{formatCurrencyCents(c.totalCents, c.currency)}</span>
+            </div>
+            {c.limitCents !== null ? (
+              <div className="stat">
+                <span className="stat-label">{c.isOver ? "超出" : "還可以報"}</span>
+                <span className="stat-value">
+                  {formatCurrencyCents(
+                    c.isOver ? c.overCents : c.limitCents - c.totalCents,
+                    c.currency,
+                  )}
+                </span>
+              </div>
+            ) : null}
           </div>
-        ))}
-        {limitCents !== null ? (
-          <div className="stat">
-            <span className="stat-label">{isOver ? "超出" : "還可以報"}</span>
-            <span className="stat-value">
-              {formatCents(isOver ? overCents : limitCents - totalCents)}
-            </span>
-          </div>
-        ) : null}
-      </div>
-
-      {limitCents !== null ? (
-        /* 原生 <progress>:長度由 value/max 決定,不必寫內嵌樣式;超過時維持滿格 */
-        <progress
-          className="meter"
-          value={Math.min(totalCents, limitCents)}
-          max={limitCents}
-          data-over={isOver}
-          aria-label={`已用當日上限的 ${Math.round((totalCents / limitCents) * 100)}%`}
-        />
-      ) : null}
+          {c.limitCents !== null ? (
+            /* 原生 <progress>:長度由 value/max 決定,不必寫內嵌樣式;超過時維持滿格 */
+            <progress
+              className="meter"
+              value={Math.min(c.totalCents, c.limitCents)}
+              max={c.limitCents}
+              data-over={c.isOver}
+              aria-label={`已用${currencyName(c.currency)}當日上限的 ${Math.round((c.totalCents / c.limitCents) * 100)}%`}
+            />
+          ) : null}
+        </div>
+      ))}
 
       {isOver ? (
         <p className="banner banner-danger" role="alert">
           <span>
-            這一天超過上限 <strong className="tnum">{formatCents(overCents)}</strong>
+            這一天超過上限{" "}
+            <strong className="tnum">
+              {spends
+                .filter((c) => c.isOver)
+                .map((c) => formatCurrencyCents(c.overCents, c.currency))
+                .join("、")}
+            </strong>
             。勾選不要報的單據,或是維持原樣 —— 要不要照報由你決定。
           </span>
         </p>
@@ -166,12 +184,6 @@ export function DayCard({
           );
         })}
       </ul>
-
-      {limitCents !== null && day && day.foreignCount > 0 ? (
-        <p className="small muted">
-          當日上限是台幣金額:外幣單據({day.foreignCount} 張)不換算,沒有跟上限比。
-        </p>
-      ) : null}
 
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.saved && !dirty ? <p className="ok-text">已儲存這一天的勾選。</p> : null}

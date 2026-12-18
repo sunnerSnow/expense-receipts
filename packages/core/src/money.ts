@@ -50,3 +50,11 @@ export function formatAmount(amount: string | number, currency: string): string 
   const fraction = rem === 0 ? "" : "." + String(rem).padStart(2, "0");
   return `${code} ${neg ? "-" : ""}${group(Math.floor(abs / 100))}${fraction}`;
 }
+
+/** 「分」整數依幣別格式化,例:(34000,"THB") → "THB 340"、(105000,"TWD") → "NT$1,050" */
+export function formatCurrencyCents(cents: number, currency: string): string {
+  const code = currency.trim().toUpperCase();
+  if (code === "" || code === "TWD") return formatCents(cents);
+  const abs = Math.abs(cents);
+  return `${code} ${cents < 0 ? "-" : ""}${formatAmount((abs / 100).toFixed(2), "TWD").slice(3)}`;
+}

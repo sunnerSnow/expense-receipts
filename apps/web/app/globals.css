@@ -1346,6 +1346,13 @@ main > .chip {
   scroll-margin-top: 4.5rem;
 }
 
+/* 一天裡每個幣別一段(合計 + 進度條);段與段之間留一點距離 */
+.day-currency {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .day-weekday {
   margin-left: 0.5rem;
   font-size: 0.9375rem;
