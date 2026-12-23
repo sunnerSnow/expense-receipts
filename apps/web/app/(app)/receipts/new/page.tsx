@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { UploadForm } from "./UploadForm";
 
-// 上傳後的 AI 辨識在同一次執行裡跑(after),含重試最壞約 278 秒
+// 上傳後的 AI 辨識在同一次執行裡跑(after),含排隊與重試最多 285 秒(見 core 的 recognition-pacing)
 export const maxDuration = 300;
 
 export default async function NewReceiptPage({
@@ -31,14 +31,9 @@ export default async function NewReceiptPage({
           <span>上一張已確認入帳,可以接著傳下一張。</span>
         </p>
       ) : null}
-      <p className="muted small">
-        偵測到電子發票條碼會自動帶入欄位並直接入帳;其他單據交給 AI 辨識或手動輸入。
-        一次選好幾張會先全部收下,再到<Link href="/receipts/review">待審核</Link>一起看。
-      </p>
       <UploadForm categories={cats} />
       <p className="small muted">
-        沒訊號?用 <Link href="/receipts/new/offline">離線拍收據</Link>{" "}
-        先存在手機裡,有網路時自動送出。
+        沒訊號?用 <Link href="/receipts/new/offline">離線拍收據</Link>
       </p>
     </>
   );

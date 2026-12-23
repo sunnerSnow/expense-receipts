@@ -95,7 +95,7 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
     <>
       <section className="card">
         <p className="small muted">
-          共 {items.length} 張,依日期與商店排列。「沒有疑問」是資料齊全、沒有疑似重複、也沒有提示要核對的。
+          共 {items.length} 張
         </p>
         {polling ? (
           <p className="chip chip-info" role="status">
@@ -204,8 +204,8 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
             <>
               <p className="small">
                 {ask === "delete"
-                  ? `刪除勾選的 ${selected.length} 張?單據紀錄刪掉就救不回來(照片檔會保留)。`
-                  : `重新辨識勾選的 ${selected.length} 張?手動改過的內容會被 AI 的結果蓋掉。`}
+                  ? `刪除勾選的 ${selected.length} 張?刪掉就救不回來。`
+                  : `重新辨識勾選的 ${selected.length} 張?手動改過的會被蓋掉。`}
               </p>
               <div className="review-bar-buttons">
                 <button type="button" className="btn" onClick={() => setAsk(null)}>
@@ -219,7 +219,7 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
           ) : (
             <>
               {doubtful > 0 ? (
-                <p className="small">勾選的裡面有 {doubtful} 張疑似重複,入帳前請看一下照片。</p>
+                <p className="small">其中 {doubtful} 張疑似重複</p>
               ) : null}
               <div className="review-bar-buttons">
                 <button

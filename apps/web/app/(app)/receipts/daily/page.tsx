@@ -86,6 +86,9 @@ export default async function DailyPage({
     list.push({
       id: rec.id,
       title: sellerTitle(rec, "(未填賣方)"),
+      sellerName: rec.sellerName,
+      sellerNameZh: rec.sellerNameZh,
+      sellerTaxId: rec.sellerTaxId,
       amount: rec.amount,
       currency: rec.currency,
       excluded: rec.excludedFromReport,
@@ -128,7 +131,7 @@ export default async function DailyPage({
           {rangeTotals.map((t) => (
             <div className="stat" key={t.currency}>
               <span className="stat-label">
-                列入報帳合計({t.currency === "TWD" ? "台幣" : t.currency})
+                合計({t.currency === "TWD" ? "台幣" : t.currency})
               </span>
               <span className="stat-value">{formatCurrencyCents(t.cents, t.currency)}</span>
             </div>
@@ -140,12 +143,9 @@ export default async function DailyPage({
         </div>
         {rangeMissing.length > 0 ? (
           <p className="small muted">
-            有幾天查不到 {rangeMissing.join("、")} 的匯率,折合美金沒有算進那些單據。
+            部分 {rangeMissing.join("、")} 查不到匯率,未算進美金
           </p>
         ) : null}
-        <p className="small muted">
-          合計只算列入報帳的單據;美金是用每張單據當天的匯率換算的。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
-        </p>
         <Link href={`/exports?${rangeQuery(range)}`} className="btn btn-sm">
           匯出這段期間
         </Link>
@@ -166,18 +166,9 @@ export default async function DailyPage({
             </div>
           ) : null}
         </div>
-        {limitCents === null ? (
-          <p className="small muted">
-            {user.role === "admin"
-              ? "還沒設定上限。設定之後,超過的日子會在這裡和匯出頁提醒你。"
-              : "還沒設定上限,請管理者到這一頁設定。"}
-          </p>
-        ) : (
-          <p className="small muted">
-            同一天所有幣別用當天匯率換成美金,加起來跟上限比。匯率是各國央行公布的參考匯率,跟信用卡實際入帳的會有一點差。上限是提醒,不會擋住匯出
-            —— 超過時要不要剔掉由你決定。
-          </p>
-        )}
+        {limitCents === null && user.role !== "admin" ? (
+          <p className="small muted">請管理者設定上限</p>
+        ) : null}
         {user.role === "admin" ? (
           <details>
             <summary className="small">{limitCents === null ? "設定上限" : "修改上限"}</summary>

@@ -19,7 +19,7 @@ import { createAiReceiptRecord, createQrReceiptRecord, receiptExists } from "@/l
  * 回 `duplicate` 讓客戶端安心把它從佇列移除,不會變成兩筆單據。
  */
 
-// 建單後接著在同一次執行裡跑 AI 辨識(after),含重試最壞約 278 秒
+// 建單後接著在同一次執行裡跑 AI 辨識(after),含排隊與重試最多 285 秒(見 core 的 recognition-pacing)
 export const maxDuration = 300;
 
 function json(body: unknown, status: number): Response {

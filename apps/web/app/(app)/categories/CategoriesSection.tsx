@@ -14,7 +14,7 @@ export async function CategoriesSection() {
     <>
       <h2>分類管理</h2>
       <p className="muted small">
-        分類是會計科目式的,可自訂。停用的分類不會出現在上傳選單,但既有單據不受影響。
+        停用後不影響既有單據
       </p>
 
       <CreateCategoryForm />

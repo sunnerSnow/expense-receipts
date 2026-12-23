@@ -239,11 +239,8 @@ export function compareShopName(a: ShopName | null, b: ShopName | null): number 
   return a.sellerName.localeCompare(b.sellerName, "zh-Hant");
 }
 
-/**
- * 只把確定同一間(strong)的分在一起;A 對得上 B、B 對得上 C,三張就是同一間。
- * 不像 `groupByShop()` 會把可能是另一家店的也放進來。組內維持傳進來的順序。
- */
-function groupBySameShop<T extends ShopIdentity>(items: readonly T[]): T[][] {
+/** A 對得上 B、B 對得上 C,三張就在同一組。組內維持傳進來的順序 */
+function groupLinked<T>(items: readonly T[], isSame: (a: T, b: T) => boolean): T[][] {
   const rest = [...items];
   const groups: T[][] = [];
   for (let first = rest.shift(); first !== undefined; first = rest.shift()) {
@@ -252,7 +249,7 @@ function groupBySameShop<T extends ShopIdentity>(items: readonly T[]): T[][] {
     for (const member of group) {
       for (let i = rest.length - 1; i >= 0; i -= 1) {
         const other = rest[i];
-        if (other !== undefined && matchShop(member, other) === "strong") {
+        if (other !== undefined && isSame(member, other)) {
           group.add(other);
           rest.splice(i, 1);
         }
@@ -264,12 +261,26 @@ function groupBySameShop<T extends ShopIdentity>(items: readonly T[]): T[][] {
 }
 
 /**
+ * 依店名分組,寧可多算:可能是同一間(讀錯字、多印了商場名)的也放一起。
+ * 只看店名,不看統編 —— 同公司的不同品牌會共用統編,店名不同就是不同店。
+ */
+export function groupBySimilarShop<T extends ShopIdentity>(items: readonly T[]): T[][] {
+  return groupLinked(
+    items,
+    (a, b) =>
+      matchShop(a, b) === "strong" ||
+      matchShop({ ...a, sellerTaxId: null }, { ...b, sellerTaxId: null }) !== null,
+  );
+}
+
+/**
  * 單據排序:先依日期(沒有日期的最前面),同一天的依商店排,同一間店的排在一起 ——
- * 寫法不同的也算同一間。同一間店裡維持傳進來的順序,沒有店名的排當天最後。
+ * 寫法不同的也算同一間。同一間店裡維持傳進來的順序,沒有店名的排最後。
+ * 「不列入報帳」的整批移到當天最下面。
  *
  * 單據列表、每日明細、匯出清單都用這個。
  */
-export function sortByDateAndShop<T extends ShopIdentity & { invoiceDate: string | null }>(
+export function sortByDateAndShop<T extends ShopIdentity & { invoiceDate: string | null; excludedFromReport?: boolean }>(
   items: readonly T[],
   direction: "asc" | "desc",
 ): T[] {
@@ -286,8 +297,13 @@ export function sortByDateAndShop<T extends ShopIdentity & { invoiceDate: string
       if (a === "" || b === "") return Number(b === "") - Number(a === "");
       return sign * (a < b ? -1 : 1);
     })
-    .flatMap(([, list]) =>
-      groupBySameShop(list)
+    .flatMap(([, list]) => [
+      list.filter((r) => !r.excludedFromReport),
+      list.filter((r) => r.excludedFromReport),
+    ])
+    .flatMap((list) =>
+      // 只把確定同一間的排一起,可能是另一家店的不放進來
+      groupLinked(list, (a, b) => matchShop(a, b) === "strong")
         .map((group) => ({
           name: pickShopName(group.map((g) => ({ ...g, count: 1, confirmedCount: 0 }))),
           group,

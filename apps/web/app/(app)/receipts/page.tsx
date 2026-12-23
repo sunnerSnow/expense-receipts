@@ -163,7 +163,6 @@ export default async function ReceiptsPage({
       {attention.length > 0 ? (
         <section className="banner banner-warn">
           <strong>待處理({attention.length})</strong>
-          <span className="small">辨識中或缺日期的單據不屬於任何月份,補齊資料並確認入帳後就會離開這裡。</span>
           <div className="list">
             {attention.map((a) => (
               <Link key={a.id} href={`/receipts/${a.id}`} className="item">
@@ -255,13 +254,13 @@ export default async function ReceiptsPage({
 
         {excludedCount > 0 ? (
           <p className="small muted">
-            另有 {excludedCount} 筆標記為「不列入報帳」,沒有算進上面的數字。
+            另有 {excludedCount} 筆不列入
           </p>
         ) : null}
 
         {summary.hasForeignCurrency ? (
           <p className="small muted">
-            外幣金額是單據上的原幣,未換算台幣;可扣抵進項與分類小計只計台幣單據。
+            外幣未換算台幣;可扣抵與分類小計只計台幣
           </p>
         ) : null}
 

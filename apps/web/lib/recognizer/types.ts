@@ -39,7 +39,12 @@ export interface ReceiptRecognizer {
  * 由辨識流程決定要不要重試。其他錯誤視為確定性失敗,直接交人工。
  */
 export class TransientRecognitionError extends Error {
-  constructor(message: string, readonly cause?: unknown) {
+  constructor(
+    message: string,
+    readonly cause?: unknown,
+    /** 是每分鐘限流:要等比較久再試 */
+    readonly isRateLimited = false,
+  ) {
     super(message);
     this.name = "TransientRecognitionError";
   }

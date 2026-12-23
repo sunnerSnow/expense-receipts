@@ -1,14 +1,18 @@
 import "server-only";
 
-import { and, asc, count, eq, isNotNull, min, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, isNotNull, min, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { categories, isUniqueViolation, receipts, type Db } from "@expense-receipts/db";
 import {
   CAPTURE_MAX_IMAGE_BYTES,
+  RECOGNITION_STALE_AFTER_MS,
   buildRecognitionJsonSchema,
   buildRecognitionPrompt,
   imageMimeTypeOf,
+  nextQueueStep,
   normalizeRecognition,
   resolveShopName,
+  retryDelayMs,
   type KnownShop,
 } from "@expense-receipts/core";
 import type { FileStore } from "@expense-receipts/storage";
@@ -25,9 +29,12 @@ export type JobOutcome =
   | { kind: "skipped"; reason: string }
   | { kind: "failed"; error: string }
   /** 暫時性錯誤:單據仍留在 queued,值得再試一次 */
-  | { kind: "transient"; error: string };
+  | { kind: "transient"; error: string; isRateLimited?: boolean };
 
-/** 把單據標記為辨識失敗;錯誤訊息會顯示在明細頁,寫給人看不是給機器看 */
+/**
+ * 把單據標記為辨識失敗;錯誤訊息會顯示在明細頁,寫給人看不是給機器看。
+ * 排隊或辨識的期間人可能已經確認了這張,那就不再碰它(鐵律 5)
+ */
 export async function markRecognitionFailed(
   db: Db,
   receiptId: string,
@@ -36,7 +43,13 @@ export async function markRecognitionFailed(
   await db
     .update(receipts)
     .set({ recognitionStatus: "failed", recognitionError: error, updatedAt: new Date() })
-    .where(eq(receipts.id, receiptId));
+    .where(
+      and(
+        eq(receipts.id, receiptId),
+        eq(receipts.status, "pending_review"),
+        eq(receipts.recognitionStatus, "queued"),
+      ),
+    );
 }
 
 async function markFailed(db: Db, receiptId: string, error: string): Promise<JobOutcome> {
@@ -141,7 +154,7 @@ export async function recognizeReceiptJob(deps: {
     });
   } catch (err) {
     if (err instanceof TransientRecognitionError) {
-      return { kind: "transient", error: err.message };
+      return { kind: "transient", error: err.message, isRateLimited: err.isRateLimited };
     }
     return markFailed(db, receipt.id, (err as Error)?.message ?? "辨識失敗");
   }
@@ -170,7 +183,7 @@ export async function recognizeReceiptJob(deps: {
         rawData,
         updatedAt: new Date(),
       })
-      .where(eq(receipts.id, receipt.id));
+      .where(and(eq(receipts.id, receipt.id), eq(receipts.status, "pending_review")));
     return { kind: "failed", error: result.error };
   }
 
@@ -227,18 +240,48 @@ export async function recognizeReceiptJob(deps: {
   return { kind: "done", invoiceDate: v.invoiceDate, currency: v.currency };
 }
 
-/**
- * 暫時性錯誤的重試間隔。
- *
- * 整個辨識要在 function 的執行時間內跑完(相關頁面與路由的 maxDuration 是 300 秒):
- * 3 次呼叫 × 90 秒逾時 + 2 + 6 秒等待 = 最壞 278 秒。要調這裡,先算過這個數字。
- */
-const RETRY_DELAYS_MS = [2_000, 6_000] as const;
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** 排隊時隔多久看一次輪到了沒 */
+const QUEUE_POLL_MS = 2_000;
+
 /**
- * 辨識一張單據,含暫時性錯誤的重試;**一定會把結果寫回 DB,不丟例外**。
+ * 排在前面、還沒辨識完的有幾張。順序是進入「辨識中」的先後;超過門檻還掛著的是
+ * 執行到一半被中止的,不算。
+ */
+async function countAhead(db: Db, receiptId: string): Promise<number> {
+  const me = alias(receipts, "me");
+  const [row] = await db
+    .select({ count: count() })
+    .from(receipts)
+    .innerJoin(me, eq(me.id, receiptId))
+    .where(
+      and(
+        eq(receipts.status, "pending_review"),
+        eq(receipts.recognitionStatus, "queued"),
+        gt(receipts.updatedAt, new Date(Date.now() - RECOGNITION_STALE_AFTER_MS)),
+        // 在資料庫裡比:時間戳記到微秒,拿回 JS 會少掉後三位
+        sql`(${receipts.updatedAt}, ${receipts.id}) < (${me.updatedAt}, ${me.id})`,
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/** 等到輪到這一張;等太久輪不到回 false */
+async function waitForTurn(db: Db, receiptId: string, elapsedMs: () => number): Promise<boolean> {
+  for (;;) {
+    // 查詢偶爾斷一次不算失敗,下一輪再查
+    const ahead = await countAhead(db, receiptId).catch(() => null);
+    // 錯開一點,一批單據才不會同時查資料庫
+    const pause = QUEUE_POLL_MS + Math.random() * 1_000;
+    const step = nextQueueStep(ahead, elapsedMs(), pause);
+    if (step !== "wait") return step === "start";
+    await sleep(pause);
+  }
+}
+
+/**
+ * 辨識一張單據,含排隊與暫時性錯誤的重試;**一定會把結果寫回 DB,不丟例外**。
  *
  * 這是 `after()` 的進入點(見 lib/receipt-intake.ts):它在回應送出之後執行,
  * 沒有人會接例外,所以任何失敗都要落成 `recognition_status='failed'` 加一句
@@ -246,7 +289,13 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 export async function runRecognition(receiptId: string): Promise<JobOutcome> {
   const db = getDb();
+  const startedAt = Date.now();
+  const elapsedMs = () => Date.now() - startedAt;
   try {
+    if (!(await waitForTurn(db, receiptId, elapsedMs))) {
+      return await markFailed(db, receiptId, "一次太多張,排隊太久沒輪到,請按「重新辨識」");
+    }
+
     const deps = {
       db,
       uploads: getStores().uploads,
@@ -267,8 +316,8 @@ export async function runRecognition(receiptId: string): Promise<JobOutcome> {
         if (outcome.kind === "failed") console.warn(`[辨識] ${receiptId} 失敗:${outcome.error}`);
         return outcome;
       }
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) {
+      const delay = retryDelayMs(attempt, elapsedMs(), outcome.isRateLimited ?? false);
+      if (delay === null) {
         const error = `${outcome.error}(已重試 ${attempt} 次,可稍後按「重新辨識」)`;
         console.error(`[辨識] ${receiptId} 重試用盡:${outcome.error}`);
         await markRecognitionFailed(db, receiptId, error);

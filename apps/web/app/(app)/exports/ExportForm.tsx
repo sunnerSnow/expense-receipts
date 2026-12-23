@@ -39,8 +39,7 @@ export function ExportForm({
       <h2>產生匯出檔</h2>
       {count > 0 ? (
         <p className="small">
-          將匯出 <strong className="tnum">{label}</strong> 的 <strong>{count}</strong> 筆已確認單據,
-          並把它們標記為<strong>已匯出(不可再修改或刪除)</strong>。
+          <strong className="tnum">{label}</strong> 共 <strong>{count}</strong> 筆,<strong>匯出後不能再修改或刪除</strong>
         </p>
       ) : null}
       {/*
@@ -65,7 +64,7 @@ export function ExportForm({
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.done ? (
         <p className="ok-text">
-          已匯出 {state.done.label} 的 {state.done.count} 筆單據,檔案在下方的匯出紀錄。
+          已匯出 {state.done.label} 的 {state.done.count} 筆,檔案在下方
         </p>
       ) : null}
       {count > 0 ? (

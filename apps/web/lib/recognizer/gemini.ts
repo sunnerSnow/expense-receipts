@@ -17,16 +17,25 @@ function isDailyQuotaExhausted(err: unknown): boolean {
   return msg.includes("perday") || msg.includes("per day");
 }
 
+/** 是不是每分鐘限流(每天的額度用完是另一回事,見上面) */
+function isRateLimited(err: unknown): boolean {
+  if ((err as { status?: number })?.status === 429) return true;
+  const msg = String((err as Error)?.message ?? err).toLowerCase();
+  return (
+    msg.includes("429") ||
+    msg.includes("rate limit") ||
+    msg.includes("quota") ||
+    msg.includes("resource_exhausted")
+  );
+}
+
 /** 判斷是不是「再試一次可能就好」的錯誤(限流、逾時、供應商 5xx) */
 function isTransient(err: unknown): boolean {
   const status = (err as { status?: number })?.status;
   if (typeof status === "number") return status === 408 || status === 429 || status >= 500;
   const msg = String((err as Error)?.message ?? err).toLowerCase();
   return (
-    msg.includes("429") ||
-    msg.includes("rate limit") ||
-    msg.includes("quota") ||
-    msg.includes("resource_exhausted") ||
+    isRateLimited(err) ||
     msg.includes("unavailable") ||
     msg.includes("deadline") ||
     msg.includes("timeout") ||
@@ -43,7 +52,7 @@ function isTransient(err: unknown): boolean {
  *
  * 免費額度的回應時間起伏很大:同一張單據量過 2–8 秒,也量過 40–60 秒。逾時設太短,慢的時段會每一張都辨識失敗 ——
  * 第一版設 15 秒就踩到了。這個值要跟重試次數、`maxDuration` 一起算,
- * 見 lib/recognize-receipt.ts 的 `RETRY_DELAYS_MS`。
+ * 見 core 的 `recognition-pacing.ts`。
  */
 const REQUEST_TIMEOUT_MS = 90_000;
 
@@ -129,7 +138,7 @@ export function createGeminiRecognizer(options: {
           );
         }
         if (isTransient(err)) {
-          throw new TransientRecognitionError(`Gemini 暫時性錯誤:${message}`, err);
+          throw new TransientRecognitionError(`Gemini 暫時性錯誤:${message}`, err, isRateLimited(err));
         }
         throw new Error(`Gemini 呼叫失敗:${message}`);
       }

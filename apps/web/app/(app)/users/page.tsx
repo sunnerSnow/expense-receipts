@@ -34,7 +34,7 @@ export default async function UsersPage() {
     <>
       <h1>使用者</h1>
       <p className="muted small">
-        沒有寄信管道,所以密碼由這裡產生、由你轉達。對方登入後可以到「帳號」頁自己改。
+        密碼由這裡產生,請自行轉達
       </p>
 
       <UsersAdmin rows={list} currentUserId={me.id} />

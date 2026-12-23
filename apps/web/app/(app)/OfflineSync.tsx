@@ -76,7 +76,7 @@ export function OfflineSync() {
   if (justSent > 0) {
     return (
       <p className="banner banner-ok">
-        已送出 {justSent} 筆離線單據,AI 辨識中 —— 完成後在列表的「待處理」區塊核對。
+        已送出 {justSent} 筆離線單據,AI 辨識中
       </p>
     );
   }

@@ -7,6 +7,7 @@ import {
   formatAmount,
   formatCurrencyCents,
   normalizeCurrency,
+  pickForDailyLimit,
   summarizeDailySpend,
   toUsdCents,
   type DayRates,
@@ -16,6 +17,9 @@ import { saveDayExclusions, type DayActionState } from "./actions";
 export interface DayRow {
   id: string;
   title: string;
+  sellerName: string | null;
+  sellerNameZh: string | null;
+  sellerTaxId: string | null;
   amount: string;
   currency: string;
   excluded: boolean;
@@ -57,6 +61,7 @@ export function DayCard({
   const [excluded, setExcluded] = useState(
     () => new Set(rows.filter((r) => r.excluded).map((r) => r.id)),
   );
+  const [noPick, setNoPick] = useState(false);
   const [state, action, pending] = useActionState(saveDayExclusions, {} as DayActionState);
 
   const [day] = summarizeDailySpend(
@@ -76,12 +81,13 @@ export function DayCard({
 
   const rateText = (currency: string) => {
     const rate = rates[currency];
-    return rate === undefined ? "" : `(參考匯率 1 美金 = ${Number(rate.toPrecision(5))} ${currency})`;
+    return rate === undefined ? "" : `(1 美金 = ${Number(rate.toPrecision(5))} ${currency})`;
   };
   const overOriginal = day?.overByCurrency ?? [];
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
+  const canPick = limitCents !== null && rows.filter((r) => !r.locked && !excluded.has(r.id)).length > 1;
 
   /*
     自己接 submit、不用 <form action>:React 在 action 完成後會把表單重設回初始值,
@@ -92,6 +98,18 @@ export function DayCard({
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     startTransition(() => action(data));
+  }
+
+  /** 只改畫面上的勾選,要按儲存才算數 */
+  function autoPick() {
+    if (limitCents === null) return;
+    const drop = pickForDailyLimit(
+      rows.map((r) => ({ ...r, excluded: excluded.has(r.id) })),
+      limitCents,
+      rates,
+    );
+    setNoPick(drop === null);
+    if (drop !== null) setExcluded((prev) => new Set([...prev, ...drop]));
   }
 
   function toggle(id: string, checked: boolean) {
@@ -157,32 +175,17 @@ export function DayCard({
       {missingRates.length > 0 ? (
         <p className="banner banner-warn">
           <span>
-            查不到 {missingRates.join("、")} 這一天的匯率,<strong>沒有算進美金合計</strong>
-            。晚點重新整理會再查一次。
+            查不到 {missingRates.join("、")} 的匯率,<strong>沒有算進合計</strong>
           </span>
         </p>
       ) : null}
 
-      {isOver ? (
-        <p className="banner banner-danger" role="alert">
-          <span>
-            這一天超過上限{" "}
-            <strong className="tnum">{formatCurrencyCents(day?.overCents ?? 0, "USD")}</strong>
-
-            {overOriginal.length > 0 ? (
-              <>
-                ,約{" "}
-                <strong className="tnum">
-                  {overOriginal
-                    .map((o) => formatCurrencyCents(o.cents, o.currency) + rateText(o.currency))
-                    .join(" 或 ")}
-                </strong>
-              </>
-            ) : null}
-            。勾選不要報的單據,上面的數字會跟著變;或是維持原樣 —— 要不要照報由你決定。
-          </span>
-        </p>
+      {canPick ? (
+        <button type="button" className="btn btn-sm" onClick={autoPick} disabled={pending}>
+          自動挑到接近上限
+        </button>
       ) : null}
+      {noPick ? <p className="error-text">沒有放得進上限的單據</p> : null}
 
       <ul className="day-rows">
         {rows.map((r) => {
@@ -222,7 +225,7 @@ export function DayCard({
       </ul>
 
       {state.error ? <p className="error-text">{state.error}</p> : null}
-      {state.saved && !dirty ? <p className="ok-text">已儲存這一天的勾選。</p> : null}
+      {state.saved && !dirty ? <p className="ok-text">已儲存</p> : null}
 
       {editable ? (
         <button type="submit" className="btn btn-block" disabled={pending || !dirty}>
@@ -231,13 +234,13 @@ export function DayCard({
               <span className="spinner" aria-hidden="true" /> 儲存中…
             </>
           ) : dirty ? (
-            "儲存這一天的勾選"
+            "儲存"
           ) : (
             "沒有變更"
           )}
         </button>
       ) : (
-        <p className="small muted">這一天的單據都已匯出,不能再更改。</p>
+        <p className="small muted">都已匯出</p>
       )}
     </form>
   );

@@ -141,23 +141,18 @@ export default async function ExportsPage({
   return (
     <>
       <h1>匯出</h1>
-      <p className="muted small">
-        選一段日期(例如一趟出差的第一天到最後一天),把這段期間<strong>已確認</strong>的單據產成
-        一份 CSV 清單,以及一個 zip(清單 +「收據照片」資料夾,照片依清單編號命名),並標記為<strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。
-        待確認與「不列入報帳」的單據不會被帶走。
-      </p>
+      <p className="muted small">待確認與不列入的不會匯出</p>
 
       {waitingRange === null ? (
         <p className="banner">
-          目前沒有任何「已確認且未匯出」的單據。單據要先在明細頁按「確認入帳」才會進入待匯出。
+          沒有待匯出的單據
         </p>
       ) : (
         <p className="small muted">
-          還沒匯出的已確認單據共 <strong>{waiting?.count ?? 0}</strong> 筆,日期落在{" "}
+          未匯出共 <strong>{waiting?.count ?? 0}</strong> 筆:
           <Link href={`/exports?${rangeQuery(waitingRange)}`} className="tnum">
             {formatDateRange(waitingRange)}
           </Link>
-          。
         </p>
       )}
 
@@ -191,14 +186,11 @@ export default async function ExportsPage({
             </div>
 
             {summary.hasForeignCurrency ? (
-              <p className="small muted">
-                這批含外幣單據,清單會列原幣金額與幣別,<strong>不換算台幣</strong> ——
-                匯率由會計依實際入帳成本決定。
-              </p>
+              <p className="small muted">外幣列原幣,不換算台幣</p>
             ) : null}
           </>
         ) : (
-          <p className="small muted">這段期間沒有可匯出的單據(需為已確認、列入報帳且未匯出)。</p>
+          <p className="small muted">這段期間沒有可匯出的單據</p>
         )}
         <Link href={`/receipts/daily?${rangeQuery(range)}`} className="btn btn-sm">
           看這段的每日明細
@@ -209,7 +201,7 @@ export default async function ExportsPage({
         <p className="banner banner-warn">
           {/* .banner 是直向的 flex:一句話要包成一個 span,不然粗體數字會自己斷成一行 */}
           <span>
-            這段期間還有 <strong>{unconfirmed.length}</strong> 筆待確認的單據不會被匯出。{" "}
+            還有 <strong>{unconfirmed.length}</strong> 筆待確認,不會匯出。{" "}
             <Link href={`/receipts/daily?${rangeQuery(range)}`}>先去確認</Link>
           </span>
         </p>
@@ -220,9 +212,6 @@ export default async function ExportsPage({
           <strong>
             這段期間有 {overLimit.length} 天超過當日上限
           </strong>
-          <span className="small">
-            匯出之後就不能再改。要剔掉哪幾張先到每日明細勾選;維持原樣也可以,由你決定。
-          </span>
           <OverLimitChips
             days={overLimit}
             hrefFor={(date) => `/receipts/daily?${rangeQuery(range)}#d-${date}`}
@@ -233,7 +222,7 @@ export default async function ExportsPage({
       {uncertain.length > 0 ? (
         <p className="banner banner-warn">
           <span>
-            有 <strong>{uncertain.length}</strong> 天的單據查不到當天匯率,無法判斷有沒有超過上限:
+            有 <strong>{uncertain.length}</strong> 天查不到匯率,無法判斷是否超過上限:
             {uncertain
               .map((d) => `${d.date.slice(5).replace("-", "/")}(${d.missingRates.join("、")})`)
               .join("、")}

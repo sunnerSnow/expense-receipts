@@ -19,9 +19,6 @@ export function LimitForm({ value }: { value: string }) {
           placeholder="不設上限"
           defaultValue={value}
         />
-        <span className="field-hint">
-          同一天的單據不論幣別,都用當天的匯率換成美金加起來比。留空就是不設上限。
-        </span>
       </div>
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.saved ? <p className="ok-text">已儲存。</p> : null}

@@ -15,16 +15,12 @@ export default async function OfflineCapturePage() {
   return (
     <>
       <h1>離線拍收據</h1>
-      <p className="muted small">
-        沒訊號的時候用這頁(飛機上、地下室):照片先存在手機裡,有網路時打開這個
-        App 就會自動送出、進 AI 辨識。這頁要先在有網路時開過一次,之後離線才打得開。
-      </p>
+      <p className="muted small">照片先存手機,有網路時打開 App 自動送出。這頁要先連網開過一次。</p>
 
       <OfflineCapture />
 
       <p className="small muted">
-        有網路的時候用 <Link href="/receipts/new">一般上傳</Link>{" "}
-        比較快(會當場掃電子發票條碼)。
+        有網路請用 <Link href="/receipts/new">一般上傳</Link>
       </p>
     </>
   );

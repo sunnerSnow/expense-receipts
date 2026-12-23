@@ -31,6 +31,7 @@ export {
   type RawRecognition,
   type RecognitionResult,
 } from "./recognition";
+export { nextQueueStep, retryDelayMs } from "./recognition-pacing";
 export { isRecognitionStale, RECOGNITION_STALE_AFTER_MS } from "./recognition-recovery";
 export {
   buildExportRows,
@@ -97,6 +98,7 @@ export {
   type DailySpend,
   type ReceiptForDailyLimit,
 } from "./daily-limit";
+export { pickForDailyLimit, type ReceiptForDayPick } from "./day-pick";
 export {
   DATE_RANGE_MAX_DAYS,
   calendarMonthDays,

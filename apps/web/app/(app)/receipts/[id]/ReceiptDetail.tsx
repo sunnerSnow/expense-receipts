@@ -144,7 +144,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
       {receipt.excludedFromReport ? (
         <p className="banner">
-          這張單據<strong>不列入報帳</strong>:不算進統計,匯出也不會帶走。單據與影像都還在。
+          <strong>不列入報帳</strong>,不會匯出
         </p>
       ) : null}
 
@@ -154,7 +154,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
           <span>
             <strong>正在讀這張單據…</strong>
             <br />
-            <span className="small">通常幾秒,慢的時候要一分鐘。可以先離開,好了會自動更新。</span>
+            <span className="small">可以先離開,好了會自動更新</span>
           </span>
         </div>
       ) : null}
@@ -172,7 +172,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         <div className="banner banner-danger">
           <strong>辨識失敗</strong>
           <span>{receipt.recognitionError}</span>
-          <span className="small">可以重新辨識一次,或直接在下面手動填寫。</span>
+          <span className="small">可重新辨識,或手動填寫</span>
           {retryInBanner ? retryForm : null}
           {retryState.error ? <span className="error-text">{retryState.error}</span> : null}
         </div>
@@ -227,16 +227,13 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               </tbody>
             </table>
           </div>
-          <span className="field-hint">
-            AI 從單據上讀出來的(外文品名附中文翻譯),供核對用;匯出清單不會帶這些品項。
-          </span>
         </section>
       ) : null}
 
       {readOnly ? (
         <p className="banner">
           {recognizing
-            ? "辨識完成後才能編輯欄位(避免 AI 回填時蓋掉你的輸入)。"
+            ? "辨識完成後才能編輯"
             : "此單據已匯出,鎖定不可修改。"}
         </p>
       ) : (
@@ -285,7 +282,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
               defaultValue={receipt.sellerName ?? ""}
             />
             {receipt.sellerNameZh ? (
-              <span className="field-hint">中文:{receipt.sellerNameZh}(AI 翻譯;匯出清單會同時帶原文與這個中文名稱)</span>
+              <span className="field-hint">中文:{receipt.sellerNameZh}</span>
             ) : null}
           </div>
 

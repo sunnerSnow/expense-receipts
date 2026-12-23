@@ -115,8 +115,8 @@ export function RangeForm({
 
         <p className="small muted" aria-live="polite">
           {draft.end === null
-            ? `已選 ${shortDate(draft.start)}。再點一天就是一段期間,只看這一天就直接按下面的按鈕。`
-            : "點一天開始重新選;同一天點兩下是只選那一天。"}
+            ? `已選 ${shortDate(draft.start)},可再點結束日`
+            : "點日期重新選"}
         </p>
 
         <button type="submit" className="btn btn-block">

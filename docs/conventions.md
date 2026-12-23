@@ -27,7 +27,7 @@ ADR 記歷史,這裡記「現在怎麼寫」。慣例成形時更新。
   呼叫會把重試的時間全部吃掉。重試次數、間隔、逾時三個數字加起來要小於 `maxDuration`
 - 掛在 `queued` 超過 `RECOGNITION_STALE_AFTER_MS` 視為孤兒(function 被平台中止),
   開放「重新辨識」。判斷只走 core 的 `isRecognitionStale`;進入 `queued` 時一定要更新
-  `updated_at`,逾時判定靠它
+  `updated_at`,逾時判定與辨識的排隊順序都靠它(規則在 core 的 `recognition-pacing.ts`)
 
 - **單據上的年份由 core 換算,不靠模型**:模型只照抄印的年份(`printedYear`),
   `resolvePrintedYear` 依幣別判斷佛曆/民國/日本年號。要支援新的紀年加在那裡

@@ -135,7 +135,7 @@ export function UploadForm({ categories }: { categories: Category[] }) {
             disabled={uploading}
             onChange={onFileChange}
           />
-          <span className="field-hint">可以直接拍照,也可以從相簿一次選好幾張。</span>
+          <span className="field-hint">可一次選多張</span>
         </div>
 
         {/*
@@ -182,10 +182,6 @@ export function UploadForm({ categories }: { categories: Category[] }) {
                 <h2>AI 辨識</h2>
                 <span className="chip chip-warn">結果需人工確認</span>
               </div>
-              <p className="small muted">
-                上傳後由 AI 辨識日期、店家、金額、稅額與分類。完成後這張單據會停在「待確認」,
-                你核對金額再入帳。通常幾秒內完成。
-              </p>
               <div className="field">
                 <label htmlFor="ai-category">分類</label>
                 <select id="ai-category" className="select" name="categoryId" defaultValue="">
@@ -352,7 +348,6 @@ function QrFieldset({ invoice, categories }: { invoice: EInvoiceQr; categories: 
         <h2>電子發票</h2>
         <span className="chip chip-ok">掃碼,將直接入帳</span>
       </div>
-      <p className="small muted">條碼是財政部規格的一手資料,不經過 AI,核對一眼即可。</p>
 
       <div className="table-wrap">
         <table className="table">

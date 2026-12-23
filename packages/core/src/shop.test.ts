@@ -139,6 +139,15 @@ describe("sortByDateAndShop", () => {
     }
   });
 
+  it("不列入報帳的移到當天最下面", () => {
+    const day = "2026-12-02";
+    const sorted = sortByDateAndShop(
+      [{ ...on(day, "Apple"), excludedFromReport: true }, on(day, "Zebra"), on("2026-12-01", "Mango")],
+      "desc",
+    );
+    expect(sorted.map((r) => r.sellerName)).toEqual(["Zebra", "Apple", "Mango"]);
+  });
+
   it("中文名一樣的不同店也不會交錯", () => {
     const day = "2026-12-02";
     const list = [on(day, "7-Eleven", "便利商店"), on(day, "FamilyMart", "便利商店"), on(day, "7-Eleven", "便利商店")];

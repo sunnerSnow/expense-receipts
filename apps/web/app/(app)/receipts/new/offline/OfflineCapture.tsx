@@ -79,8 +79,8 @@ export function OfflineCapture() {
     if (r && r.sent > 0) router.refresh();
 
     if (r && r.sent > 0) setNotice(`已送出 ${r.sent} 筆,交給 AI 辨識中。`);
-    else if (savedJustNow) setNotice("已存進手機。有網路時打開這個 App 就會自動送出。");
-    else if (!r) setNotice("現在連不到伺服器,照片會留在手機,有網路時再送。");
+    else if (savedJustNow) setNotice("已存進手機,有網路時打開 App 會自動送出");
+    else if (!r) setNotice("連不到伺服器,照片先留在手機");
     else if (!r.error) setNotice("沒有待送的單據。");
     if (r?.error) setError(r.error);
   }
@@ -157,10 +157,6 @@ export function OfflineCapture() {
 
       <form onSubmit={onSave} className="card">
         <h2>拍一張收據</h2>
-        <p className="small muted">
-          不用填金額日期 —— 由 AI 辨識,之後再核對。
-          備註是只有你當下知道的事(誰請客、哪個案子),建議填。
-        </p>
 
         <div className="field">
           <label htmlFor="off-image">單據影像</label>
@@ -172,7 +168,6 @@ export function OfflineCapture() {
             required
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
-          <span className="field-hint">可以直接拍照,也可以從相簿選。</span>
         </div>
 
         <div className="field">

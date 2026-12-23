@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ReceiptDetail } from "./ReceiptDetail";
 
-// 「重新辨識」會在同一次執行裡跑 AI 辨識(after),含重試最壞約 278 秒
+// 「重新辨識」會在同一次執行裡跑 AI 辨識(after),含排隊與重試最多 285 秒(見 core 的 recognition-pacing)
 export const maxDuration = 300;
 
 export default async function ReceiptDetailPage({

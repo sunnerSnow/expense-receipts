@@ -21,7 +21,7 @@ interface Item {
   message: string | null;
 }
 
-/** 同時傳幾張:行動網路上再多只會互相拖慢。AI 辨識在背景跑,不受這個數字限制 */
+/** 同時傳幾張:行動網路上再多只會互相拖慢。AI 辨識在伺服器另外排隊,不受這個數字限制 */
 const LANES = 2;
 
 const PHASE_CHIP: Record<Phase, { label: string; className: string }> = {
@@ -149,13 +149,13 @@ export function BatchUpload({
         </div>
         {files.length > BATCH_UPLOAD_MAX ? (
           <p className="error-text">
-            一次最多 {BATCH_UPLOAD_MAX} 張,後面 {files.length - BATCH_UPLOAD_MAX} 張沒有收,請分次上傳。
+            一次最多 {BATCH_UPLOAD_MAX} 張,後面 {files.length - BATCH_UPLOAD_MAX} 張沒有收
           </p>
         ) : null}
         <p className="small muted">
           {finished
-            ? "AI 會在背景辨識,可以離開這頁。"
-            : "每張都會停在待確認,不會直接入帳。傳完之前請不要關掉這一頁。"}
+            ? "AI 辨識中,可以離開這頁"
+            : "傳完前請不要關掉這頁"}
         </p>
         <ul className="day-rows">
           {items.map((i) => (
