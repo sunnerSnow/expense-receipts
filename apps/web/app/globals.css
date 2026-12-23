@@ -62,7 +62,6 @@
   --radius-btn: 3px;
   --radius-pill: 999px;
 
-  --shadow-dock: 0 1px 0 rgb(35 35 35 / 8%), 0 18px 40px -24px rgb(35 35 35 / 35%);
 
   --font-sans: system-ui, -apple-system, "PingFang TC", "Noto Sans TC",
     "Microsoft JhengHei", "Segoe UI", sans-serif;
@@ -104,7 +103,6 @@
     --danger-soft: #45211c;
     --danger-ink: #ff9c8f;
 
-    --shadow-dock: 0 1px 0 rgb(0 0 0 / 40%), 0 18px 40px -24px rgb(0 0 0 / 80%);
   }
 }
 
@@ -130,7 +128,6 @@
   --info-soft: #2a2550;
   --danger-soft: #45211c;
   --danger-ink: #ff9c8f;
-  --shadow-dock: 0 1px 0 rgb(0 0 0 / 40%), 0 18px 40px -24px rgb(0 0 0 / 80%);
 }
 
 :root[data-theme="light"] {
@@ -154,7 +151,6 @@
   --info-soft: #ece9ff;
   --danger-soft: #ffe4df;
   --danger-ink: #b3261e;
-  --shadow-dock: 0 1px 0 rgb(35 35 35 / 8%), 0 18px 40px -24px rgb(35 35 35 / 35%);
 }
 
 /* ---------- base ---------- */
@@ -1116,102 +1112,165 @@ a.item:hover {
   }
 }
 
-/* ---------- 登入頁:黃框 + 疊在框上的登入卡 ---------- */
-.hero-frame {
-  position: relative;
-  margin: 0 -0.25rem;
-  padding: 1rem 1.25rem 4.5rem;
+/* ---------- 登入頁:整頁鮮黃,表單是一張從出單口印出來的收據 ---------- */
+/* 黃底與白紙不隨深色主題翻轉,所以紙上用到的顏色固定成淺色的那一組 */
+.login {
+  color-scheme: light;
+  --ink: #232323;
+  --ink-2: #5e5948;
+  --ink-3: #736d5a;
+  --surface: #ffffff;
+  --outline: #232323;
+  --line-strong: #8c8672;
+  --danger-ink: #b3261e;
+  --y2: #ffdd00;
+
+  max-width: none;
+  min-height: 100dvh;
+  padding: calc(1rem + env(safe-area-inset-top)) 1.25rem calc(2rem + env(safe-area-inset-bottom));
+  gap: 0;
   background: var(--y);
   color: var(--on-y);
-  border-radius: 10px;
   overflow: hidden;
 }
 
-.hero-logo {
+.login-logo {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-family: var(--font-display);
   font-size: 1.25rem;
-  letter-spacing: 0.02em;
 }
 
-.hero-logo svg {
+.login-logo svg {
   width: 2.25rem;
   height: 2.25rem;
 }
 
-/* 標題拆成兩段,繞著中間的小幫手:上句靠左、下句靠右 */
-.hero-line {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(1.75rem, 8.5vw, 2.5rem);
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: 0.05em;
+.login h1 {
+  margin-top: 1rem;
+  font-size: clamp(2.25rem, 12vw, 3.5rem);
+  line-height: 1.2;
+  letter-spacing: 0;
 }
 
-.hero-line-a {
-  margin-top: 1.25rem;
+.login-line {
+  display: block;
+  animation: login-stamp 420ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
 }
 
-.hero-line-b {
-  text-align: right;
+.login-line + .login-line {
+  animation-delay: 160ms;
 }
 
-.hero-stage {
-  width: min(62%, 15rem);
-  margin: -0.5rem auto -1rem;
+.login-printer {
+  width: min(100%, 24rem);
+  margin: 0.5rem auto 0;
 }
 
-.hero-doodle {
-  position: absolute;
-  pointer-events: none;
+/* 站在出單口上:腳要踩到黑色那一條 */
+.login-mascot {
+  width: 9rem;
+  margin: 0 0.5rem -0.5rem auto;
 }
 
-.hero-doodle-coin {
-  width: 3.25rem;
-  right: 1.25rem;
-  top: 4.5rem;
+.login-slot {
+  position: relative;
+  z-index: 1;
+  height: 1rem;
+  border-radius: var(--radius-pill);
+  background: var(--on-y);
 }
 
-/* 相機放在小幫手的左下方:那一行的標題靠右,左邊剛好空著 */
-.hero-doodle-camera {
-  width: 3.75rem;
-  left: 1rem;
-  top: 15.5rem;
+/* 只裁上緣:紙從出單口下面出來,左右擺動與陰影不能被切掉 */
+.login-clip {
+  margin: -0.5rem 1rem 0;
+  clip-path: inset(0 -100vmax -100vmax);
 }
 
-.hero-lead {
-  margin-top: 0.875rem;
-  text-wrap: balance;
-  font-weight: 700;
-  font-size: 0.9375rem;
+/* 一格一格往下送,像熱感應印表機 */
+.login-feed {
+  animation: login-print 900ms steps(12) 200ms backwards;
+}
+
+.login-swing {
+  transform-origin: 50% 0;
+  filter: drop-shadow(0 14px 16px rgb(35 35 35 / 22%));
+}
+
+.login-paper {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 2rem 1.25rem 2.25rem;
+  background: var(--surface);
+  color: var(--ink);
+  /* 底邊撕成鋸齒 */
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / 18px calc(100% - 1px) repeat-x;
+}
+
+.login-paper .field-hint {
   text-align: center;
 }
 
-/* 登入卡往上疊進黃框(方案 A 的 dock) */
-.dock {
-  position: relative;
-  z-index: 1;
-  margin: -3.75rem 0.5rem 0;
-  padding: 1.75rem 1.25rem 1.5rem;
-  background: var(--surface);
-  border-radius: 6px;
-  box-shadow: var(--shadow-dock);
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
+@keyframes login-stamp {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em) rotate(-3deg);
+  }
 }
 
-.dock::before {
-  content: "";
-  position: absolute;
-  left: 1.25rem;
-  top: 0;
-  width: 7rem;
-  height: 5px;
-  background: var(--y2);
+@keyframes login-print {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
+/* 桌機,以及橫放的手機 */
+@media (min-width: 900px), (min-width: 640px) and (max-height: 560px) {
+  .login {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: center;
+    padding-inline: 4vw;
+  }
+
+  /* 標誌在左上、標題靠下,跟右邊從上往下出的紙錯開 */
+  .login-say {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .login h1 {
+    margin: 0;
+    font-size: clamp(2.25rem, 7vw, 8rem);
+    line-height: 1.12;
+  }
+
+  .login-printer {
+    margin-top: 0;
+  }
+
+  .login-mascot {
+    width: 13rem;
+  }
+}
+
+/* 減少動態:連延遲的等待都不要,直接是印好的樣子 */
+@media (prefers-reduced-motion: reduce) {
+  .login-line,
+  .login-feed {
+    animation: none;
+  }
+}
+
+/* 橫放的手機太矮:小幫手讓位給表單 */
+@media (min-width: 640px) and (max-height: 560px) {
+  .login-mascot {
+    display: none;
+  }
 }
 
 /* ---------- misc ---------- */
@@ -1357,12 +1416,6 @@ summary::marker {
   letter-spacing: 0.06em;
   user-select: all;
   overflow-wrap: anywhere;
-}
-
-/* 登入頁標題的兩句與中間的插圖都在同一個 h1 裡,各自要獨占一行 */
-.hero-line,
-.hero-stage {
-  display: block;
 }
 
 /* 直接放在頁面上的標籤(例如離線頁的連線狀態)不要被直向 flex 拉成整排 */

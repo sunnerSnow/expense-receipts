@@ -1,111 +1,124 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
+import { gsap } from "gsap";
 import { Mascot, MascotFace } from "../_components/Mascot";
 import { login, type LoginState } from "./actions";
 
 const initialState: LoginState = {};
 
+/**
+ * 登入頁:登入表單就是一張剛印出來的收據,小幫手站在出單口上。
+ *
+ * 印出來的進場用 CSS(第一個畫面就開始,不用等 JavaScript);跟著滑鼠擺動、
+ * 登入失敗時卡紙抖一下用 GSAP。沒有 JavaScript 或要求減少動態時就是一張靜止的收據。
+ */
 export default function LoginPage() {
   const [state, formAction, pending] = useActionState(login, initialState);
+  const paper = useRef<HTMLDivElement>(null);
+
+  // 同步的外部系統:滑鼠位置 → GSAP 控制的紙張角度
+  useEffect(() => {
+    const el = paper.current;
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
+      const swing = gsap.quickTo(el, "rotation", { duration: 0.9, ease: "power3.out" });
+      const settle = () => swing(0);
+      const follow = (e: PointerEvent) => {
+        // 正在填表單時不要晃
+        if (el?.contains(document.activeElement)) return settle();
+        swing((0.5 - e.clientX / window.innerWidth) * 5);
+      };
+      window.addEventListener("pointermove", follow);
+      window.addEventListener("blur", settle);
+      el?.addEventListener("focusin", settle);
+      return () => {
+        window.removeEventListener("pointermove", follow);
+        window.removeEventListener("blur", settle);
+        el?.removeEventListener("focusin", settle);
+      };
+    });
+    return () => mm.revert();
+  }, []);
+
+  // 同步的外部系統:登入結果 → GSAP 的卡紙動作。每次送出 state 都是新物件,同樣的錯誤也會再抖
+  useEffect(() => {
+    if (!state.error) return;
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.fromTo(
+        paper.current,
+        { x: 0, y: 0 },
+        { keyframes: { x: [0, -9, 8, -6, 4, 0], y: [0, -14, -14, -8, -3, 0] }, duration: 0.5, ease: "none" },
+      );
+    });
+    return () => mm.revert();
+  }, [state]);
 
   return (
-    <main>
-      {/*
-        黃框:標題拆成兩段繞著小幫手(上句靠左、下句靠右),登入卡往上疊進框裡。
-        兩句合起來才是完整的標題,所以放在同一個 h1 裡。
-      */}
-      <div className="hero-frame">
-        <p className="hero-logo">
+    <main className="login">
+      <header className="login-say">
+        <p className="login-logo">
           <MascotFace />
           報帳單據
         </p>
         <h1>
-          <span className="hero-line hero-line-a">單據拍一張,</span>
-          <span className="hero-stage">
-            <Mascot />
-          </span>
-          <span className="hero-line hero-line-b">剩下的我來記。</span>
+          <span className="login-line">單據拍一張，</span>
+          <span className="login-line">剩下的我來記</span>
         </h1>
-        <HeroDoodles />
-        <p className="hero-lead">自動讀出金額與日期,月底一次匯出給會計。</p>
+      </header>
+
+      <div className="login-printer">
+        <div className="login-mascot">
+          <Mascot pose={pending ? "busy" : "hello"} />
+        </div>
+        <div className="login-slot" aria-hidden="true" />
+        <div className="login-clip">
+          <div className="login-feed">
+            <div ref={paper} className="login-swing">
+              <form action={formAction} className="login-paper">
+                <div className="field">
+                  <label htmlFor="email">Email</label>
+                  <input
+                    id="email"
+                    className="input"
+                    type="email"
+                    name="email"
+                    required
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder="you@company.com"
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="password">密碼</label>
+                  <input
+                    id="password"
+                    className="input"
+                    type="password"
+                    name="password"
+                    required
+                    autoComplete="current-password"
+                  />
+                </div>
+
+                {/* 送出時先拿掉,同樣的錯誤再出現時報讀軟體才會再唸 */}
+                {state.error && !pending ? (
+                  <p className="error-text" role="alert">
+                    {state.error}
+                  </p>
+                ) : null}
+
+                <button type="submit" className="btn btn-primary btn-block" disabled={pending}>
+                  {pending ? "登入中…" : "登入"}
+                </button>
+                <p className="field-hint">忘記密碼請找管理者重設</p>
+              </form>
+            </div>
+          </div>
+        </div>
       </div>
-
-      <form action={formAction} className="dock">
-        <div className="field">
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            className="input"
-            type="email"
-            name="email"
-            required
-            autoComplete="email"
-            inputMode="email"
-            placeholder="you@company.com"
-          />
-        </div>
-
-        <div className="field">
-          <label htmlFor="password">密碼</label>
-          <input
-            id="password"
-            className="input"
-            type="password"
-            name="password"
-            required
-            autoComplete="current-password"
-          />
-          <span className="field-hint">忘記密碼的話,請管理者到「使用者」頁幫你重設。</span>
-        </div>
-
-        {state.error ? <p className="error-text">{state.error}</p> : null}
-
-        <button type="submit" className="btn btn-primary btn-block" disabled={pending}>
-          {pending ? (
-            <>
-              <span className="spinner" aria-hidden="true" /> 登入中…
-            </>
-          ) : (
-            "登入"
-          )}
-        </button>
-      </form>
     </main>
-  );
-}
-
-/** 黃框裡的兩個小塗鴉:硬幣與相機(這個工具的兩件事 —— 錢、拍照)。純裝飾 */
-function HeroDoodles() {
-  return (
-    <>
-      <svg
-        className="hero-doodle hero-doodle-coin"
-        viewBox="0 0 60 60"
-        fill="none"
-        stroke="#232323"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="30" cy="30" r="22" fill="#19DFA0" />
-        <path d="M36 23c-2-3-12-3-12 2 0 6 13 3 13 10 0 5-11 5-14 1M30 16v5M30 39v5" />
-      </svg>
-      <svg
-        className="hero-doodle hero-doodle-camera"
-        viewBox="0 0 80 64"
-        fill="none"
-        stroke="#232323"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M8 20h16l6-10h20l6 10h16v36H8z" fill="#fff" transform="rotate(-6 40 32)" />
-        <circle cx="40" cy="36" r="11" fill="#9784FF" />
-        <path d="M62 26h3" />
-      </svg>
-    </>
   );
 }
