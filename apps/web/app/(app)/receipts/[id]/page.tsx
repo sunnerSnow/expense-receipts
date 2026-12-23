@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
-import { isRecognitionStale } from "@expense-receipts/core";
+import { isRecognitionStale, reviewWarnings } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ReceiptDetail } from "./ReceiptDetail";
@@ -55,7 +55,7 @@ export default async function ReceiptDetailPage({
         hasImage: rec.imagePath !== null,
         recognitionStatus: rec.recognitionStatus,
         recognitionError: rec.recognitionError,
-        recognitionWarnings: rec.recognitionWarnings ?? null,
+        recognitionWarnings: reviewWarnings(rec.recognitionWarnings),
         recognitionStale:
           rec.recognitionStatus === "queued" && isRecognitionStale(rec.updatedAt, new Date()),
         excludedFromReport: rec.excludedFromReport,

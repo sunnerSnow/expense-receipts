@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEInvoiceLeftQr, isEInvoiceRightQr, parseEInvoiceQr } from "./einvoice-qr";
+import { einvoiceTaxAmount, isEInvoiceLeftQr, isEInvoiceRightQr, parseEInvoiceQr } from "./einvoice-qr";
 
 // 表頭:AB12345678 / 民國 115-07-28 / 隨機碼 5926 / 未稅 0x3E8=1000 / 含稅 0x41A=1050
 //       買方 00000000(個人) / 賣方 12345678 / 加密驗證 24 碼
@@ -7,6 +7,15 @@ const HEADER =
   "AB12345678" + "1150728" + "5926" + "000003e8" + "0000041a" + "00000000" + "12345678" + "x".repeat(24);
 
 const LEFT_WITH_ITEMS = `${HEADER}:**********:3:2:1:咖啡:2:60:三明治:1:55`;
+
+describe("einvoiceTaxAmount", () => {
+  it("總計減銷售額;條碼沒分開記銷售額時不知道稅額", () => {
+    expect(einvoiceTaxAmount({ salesAmount: 1000, totalAmount: 1050 })).toBe(50);
+    expect(einvoiceTaxAmount({ salesAmount: 1050, totalAmount: 1050 })).toBe(0);
+    expect(einvoiceTaxAmount({ salesAmount: 0, totalAmount: 1050 })).toBeNull();
+    expect(einvoiceTaxAmount({ salesAmount: 1100, totalAmount: 1050 })).toBeNull();
+  });
+});
 
 describe("parseEInvoiceQr", () => {
   it("解析表頭固定欄位", () => {

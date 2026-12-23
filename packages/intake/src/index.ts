@@ -12,8 +12,14 @@
  */
 
 import { eq } from "drizzle-orm";
-import { CAPTURE_MAX_IMAGE_BYTES, captureImageKey } from "@expense-receipts/core";
-import { receipts, type Db } from "@expense-receipts/db";
+import {
+  CAPTURE_MAX_IMAGE_BYTES,
+  assessDeductibility,
+  captureImageKey,
+  einvoiceTaxAmount,
+  type EInvoiceQr,
+} from "@expense-receipts/core";
+import { isUniqueViolation, receipts, type Db } from "@expense-receipts/db";
 import type { FileStore } from "@expense-receipts/storage";
 
 export interface IntakeDeps {
@@ -123,6 +129,56 @@ export async function createAiReceiptRecord(deps: IntakeDeps, input: AiReceiptIn
         recognitionError: `辨識沒有開始:${(err as Error)?.message ?? "未知錯誤"}`,
       })
       .where(eq(receipts.id, input.id));
+  }
+}
+
+/**
+ * 批次上傳時掃到電子發票條碼的單據:欄位直接用條碼的內容,不經過 AI。
+ *
+ * 落在 **pending_review** 而不是直接 confirmed(鐵律 3 允許、不要求):批次上傳就是
+ * 要之後一起審,而且上傳時沒有人看過條碼解出來的內容。
+ *
+ * @throws IntakeRejectedError 影像沒上傳、太大,或這張發票已經有了
+ */
+export async function createQrReceiptRecord(
+  deps: Pick<IntakeDeps, "db" | "uploads"> & { companyTaxId: string | null },
+  input: Omit<AiReceiptInput, "categoryId"> & { invoice: EInvoiceQr },
+): Promise<void> {
+  const image = await findUploadedImage(deps.uploads, input.id, input.mimeType);
+  if (!image.ok) throw new IntakeRejectedError(image.error, image.status);
+
+  const { invoice } = input;
+  try {
+    await deps.db.insert(receipts).values({
+      id: input.id,
+      uploaderId: input.uploaderId,
+      context: "company",
+      docType: "einvoice",
+      source: "qr",
+      status: "pending_review",
+      invoiceNumber: invoice.invoiceNumber,
+      invoiceDate: invoice.invoiceDate,
+      sellerTaxId: invoice.sellerTaxId,
+      buyerTaxId: invoice.buyerTaxId,
+      currency: "TWD",
+      amount: invoice.totalAmount.toFixed(2),
+      taxAmount: einvoiceTaxAmount(invoice)?.toFixed(2) ?? null,
+      deductibility: assessDeductibility({
+        docType: "einvoice",
+        buyerTaxId: invoice.buyerTaxId,
+        companyTaxId: deps.companyTaxId,
+      }),
+      note: input.note,
+      // 條碼的品項沒有經過 AI 判斷,要人自己看一眼
+      recognitionWarnings: ["電子發票掃碼不會檢查品項,請自己看有沒有非伙食的項目"],
+      imagePath: image.key,
+      rawData: invoice,
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // 同一筆重送會撞主鍵(其實已經成功了);其餘是發票號碼重複(鐵律 4)
+    if (await receiptExists(deps.db, input.id)) return;
+    throw new IntakeRejectedError(`發票 ${invoice.invoiceNumber} 已經有了,這張是重複的`, 409);
   }
 }
 

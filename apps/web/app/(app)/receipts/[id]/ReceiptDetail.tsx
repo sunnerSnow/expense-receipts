@@ -212,6 +212,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
                     <td>
                       {item.name}
                       {item.translation ? <span className="item-translation">{item.translation}</span> : null}
+                      {item.nonMeal ? <span className="chip chip-warn">非伙食</span> : null}
                     </td>
                     <td className="num">
                       {/* 折扣列是負數;formatAmount 只處理正數,負號自己加 */}

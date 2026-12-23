@@ -3,6 +3,7 @@ import {
   assessDeductibility,
   canChangeReportInclusion,
   canTransitionStatus,
+  confirmBlocker,
   isExportable,
   docTypeForGroup,
   docTypeGroup,
@@ -138,5 +139,23 @@ describe("taxAmountApplies", () => {
     expect(taxAmountApplies("triplicate")).toBe(true);
     expect(taxAmountApplies("einvoice")).toBe(true);
     expect(taxAmountApplies("receipt")).toBe(true);
+  });
+});
+
+describe("confirmBlocker", () => {
+  const ok = {
+    status: "pending_review",
+    recognitionStatus: "succeeded",
+    invoiceDate: "2026-12-02",
+    amount: "90.00",
+  } as const;
+
+  it("資料齊全可以確認;缺資料、辨識中、已確認的不行", () => {
+    expect(confirmBlocker(ok)).toBeNull();
+    expect(confirmBlocker({ ...ok, recognitionStatus: "queued" })).toContain("辨識中");
+    expect(confirmBlocker({ ...ok, invoiceDate: null })).toContain("日期");
+    expect(confirmBlocker({ ...ok, amount: "0.00" })).toContain("金額");
+    expect(confirmBlocker({ ...ok, status: "confirmed" })).not.toBeNull();
+    expect(confirmBlocker({ ...ok, status: "exported" })).not.toBeNull();
   });
 });

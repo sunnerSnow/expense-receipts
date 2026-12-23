@@ -6,10 +6,9 @@ import { and, eq, ne } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
 import { IntakeRejectedError, findUploadedImage } from "@expense-receipts/intake";
 import {
-  amountToCents,
   assessDeductibility,
   canChangeReportInclusion,
-  canTransitionStatus,
+  confirmBlocker,
   checkCaptureUpload,
   isRecognitionStale,
   isValidAmount,
@@ -260,18 +259,14 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   redirect(`/receipts/${id}`);
 }
 
-/** 待確認 → 已確認(狀態轉換規則走 core 的 canTransitionStatus) */
+/** 待確認 → 已確認(能不能確認由 core 的 confirmBlocker 判斷) */
 export async function confirmReceipt(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const id = str(formData, "id");
   const rec = await loadReceipt(id);
   if (!rec) return { error: "找不到單據" };
-  if (!canTransitionStatus(rec.status, "confirmed")) return { error: "此狀態無法確認" };
-  // 辨識還沒回來,欄位是空殼(金額 0),不能就這樣入帳
-  if (rec.recognitionStatus === "queued") return { error: "AI 辨識中,請等辨識完成再確認" };
-  // 沒有日期的單據會落在所有月份篩選之外(匯出也撈不到),不可入帳
-  if (rec.invoiceDate === null) return { error: "日期未填,請先補上日期再確認" };
-  if (amountToCents(rec.amount) === 0) return { error: "金額為 0,請先填入正確金額再確認" };
+  const blocker = confirmBlocker(rec);
+  if (blocker !== null) return { error: blocker };
 
   await getDb()
     .update(receipts)

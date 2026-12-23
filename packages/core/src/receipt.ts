@@ -5,6 +5,8 @@
  * (db 不 import core,維持兩者互不依賴 —— 見 docs/conventions.md)。
  */
 
+import { amountToCents } from "./money";
+
 /** 單據類型 */
 export const RECEIPT_DOC_TYPES = [
   "einvoice", // 電子發票證明聯
@@ -62,6 +64,8 @@ export interface ReceiptLineItem {
   translation: string | null;
   /** 這個品項的金額(原幣,兩位小數字串);讀不出來是 null */
   amount: string | null;
+  /** AI 判斷不是吃喝的東西(購物袋、服務費、折扣不算);是伙食或舊資料時沒有這個欄位 */
+  nonMeal?: boolean;
 }
 
 /** 一張單據最多留幾個品項:超市長收據也夠用,同時擋住模型亂回一大串 */
@@ -127,6 +131,25 @@ const STATUS_TRANSITIONS: Readonly<Record<ReceiptStatus, readonly ReceiptStatus[
 
 export function canTransitionStatus(from: ReceiptStatus, to: ReceiptStatus): boolean {
   return STATUS_TRANSITIONS[from].includes(to);
+}
+
+/**
+ * 這張單據現在能不能確認入帳;不能就回給人看的原因,可以回 null。
+ * 單張確認與批次確認共用。
+ */
+export function confirmBlocker(receipt: {
+  status: ReceiptStatus;
+  recognitionStatus: RecognitionStatus;
+  invoiceDate: string | null;
+  amount: string;
+}): string | null {
+  if (!canTransitionStatus(receipt.status, "confirmed")) return "此狀態無法確認";
+  // 辨識還沒回來,欄位是空殼(金額 0),不能就這樣入帳
+  if (receipt.recognitionStatus === "queued") return "AI 辨識中,請等辨識完成再確認";
+  // 沒有日期的單據會落在所有月份篩選之外(匯出也撈不到),不可入帳
+  if (receipt.invoiceDate === null) return "日期未填,請先補上日期再確認";
+  if (amountToCents(receipt.amount) === 0) return "金額為 0,請先填入正確金額再確認";
+  return null;
 }
 
 /**

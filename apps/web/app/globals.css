@@ -1519,3 +1519,78 @@ main > .chip {
   margin: 0.1rem 0 0;
   accent-color: var(--ink);
 }
+
+/* ---------- 批次上傳與待審核 ---------- */
+.batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-top: 1px dotted var(--line-strong);
+}
+
+.batch-row-note {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+}
+
+.review-shop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.review-shop + .review-shop {
+  padding-top: 1rem;
+  border-top: 2px solid var(--line-strong);
+}
+
+.review-shop h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 提示與照片放在整列下面,對齊勾選框右邊 */
+.review-extra {
+  grid-column: 2 / -1;
+}
+
+.review-extra:empty {
+  display: none;
+}
+
+.review-warnings {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.6rem;
+  border-radius: var(--radius-field);
+  background: var(--warn-soft);
+}
+
+.review-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: var(--page-max);
+  margin: 0 auto;
+}
+
+/* 動作列比一般的高(按鈕會換行、上面還有結果訊息),底部多留一點 */
+main:has(.review-bar) {
+  padding-bottom: calc(13rem + env(safe-area-inset-bottom));
+}
+
+.review-bar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.review-bar-buttons .btn {
+  flex: 1 1 auto;
+  padding-inline: 0.75rem;
+}
+
+.review-bar-buttons .btn-primary {
+  flex-basis: 100%;
+}

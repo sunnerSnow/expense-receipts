@@ -1,7 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { Mascot } from "../../_components/Mascot";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import {
   formatAmount,
@@ -85,7 +85,17 @@ export default async function ReceiptsPage({
     .orderBy(desc(receipts.createdAt));
 
   // 互不相關的查詢一起送,不要一個等一個:每多等一趟,切換頁面就多慢一趟
-  const [monthsWithData, attention] = await Promise.all([monthsQuery, attentionQuery]);
+  const pendingQuery = db
+    .select({ count: count() })
+    .from(receipts)
+    // 標成不列入報帳的不用再審,跟待審核頁的張數一致
+    .where(and(eq(receipts.status, "pending_review"), eq(receipts.excludedFromReport, false)));
+  const [monthsWithData, attention, [pending]] = await Promise.all([
+    monthsQuery,
+    attentionQuery,
+    pendingQuery,
+  ]);
+  const pendingCount = pending?.count ?? 0;
 
   const requested = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : null;
   // 沒指定月份時:當月有資料就用當月,否則退到最近一個有資料的月份
@@ -136,6 +146,12 @@ export default async function ReceiptsPage({
         <h1>單據列表</h1>
         <span className="muted small tnum">{month}</span>
       </div>
+
+      {pendingCount > 0 ? (
+        <Link href="/receipts/review" className="btn btn-primary btn-block">
+          審核 {pendingCount} 張待確認的單據
+        </Link>
+      ) : null}
 
       {/*
         待處理不受月份限制:辨識中或缺日期的單據不屬於任何月份,

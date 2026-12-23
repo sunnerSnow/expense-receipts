@@ -8,6 +8,7 @@ import { createLocalStore, type FileStore } from "@expense-receipts/storage";
 import {
   IntakeRejectedError,
   createAiReceiptRecord,
+  createQrReceiptRecord,
   findUploadedImage,
   type IntakeDeps,
 } from "./index";
@@ -165,5 +166,82 @@ describe("createAiReceiptRecord", () => {
     ]);
     // 寫回的只有辨識狀態,不碰 status 狀態機(鐵律 3)
     expect(updated[0]).not.toHaveProperty("status");
+  });
+});
+
+describe("createQrReceiptRecord", () => {
+  const input = {
+    id: ID,
+    uploaderId: "user-1",
+    mimeType: "image/jpeg",
+    note: null,
+    invoice: {
+      invoiceNumber: "AB12345678",
+      invoiceDate: "2026-12-02",
+      randomCode: "5926",
+      salesAmount: 1000,
+      totalAmount: 1050,
+      buyerTaxId: "53212539",
+      sellerTaxId: "12345678",
+      encryptedVerification: "x".repeat(24),
+      totalItemCount: null,
+      items: [],
+    },
+  };
+
+  /** insert 撞唯一索引的假 DB;`exists` = 這個 id 的單據已經在了 */
+  function conflictDb(exists: boolean): Db {
+    return {
+      insert: () => ({
+        values: async () => {
+          throw Object.assign(new Error("query failed"), { cause: { code: "23505" } });
+        },
+      }),
+      select: () => ({
+        from: () => ({ where: () => ({ limit: async () => (exists ? [{ id: ID }] : []) }) }),
+      }),
+    } as unknown as Db;
+  }
+
+  it("用條碼內容建單,停在待確認、不走 AI", async () => {
+    await uploaded();
+    const { db, inserted } = fakeDb();
+    await createQrReceiptRecord({ db, uploads, companyTaxId: "53212539" }, input);
+    expect(inserted[0]).toMatchObject({
+      source: "qr",
+      status: "pending_review",
+      invoiceNumber: "AB12345678",
+      amount: "1050.00",
+      taxAmount: "50.00",
+      deductibility: "deductible",
+      recognitionWarnings: [expect.stringContaining("非伙食")],
+    });
+    expect(inserted[0]).not.toHaveProperty("recognitionStatus");
+  });
+
+  it("條碼沒分開記銷售額時,稅額留空", async () => {
+    await uploaded();
+    const { db, inserted } = fakeDb();
+    const invoice = { ...input.invoice, salesAmount: 0 };
+    await createQrReceiptRecord({ db, uploads, companyTaxId: null }, { ...input, invoice });
+    expect(inserted[0]).toMatchObject({ amount: "1050.00", taxAmount: null });
+  });
+
+  it("沒有影像不建單", async () => {
+    const { db, inserted } = fakeDb();
+    await expect(
+      createQrReceiptRecord({ db, uploads, companyTaxId: null }, input),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(inserted).toHaveLength(0);
+  });
+
+  it("發票號碼重複 → 409 說明原因;同一筆重送 → 當作成功", async () => {
+    await uploaded();
+    await expect(
+      createQrReceiptRecord({ db: conflictDb(false), uploads, companyTaxId: null }, input),
+    ).rejects.toThrow("AB12345678");
+    await expect(
+      createQrReceiptRecord({ db: conflictDb(true), uploads, companyTaxId: null }, input),
+    ).resolves.toBeUndefined();
   });
 });

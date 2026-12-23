@@ -3,6 +3,7 @@ import {
   buildRecognitionJsonSchema,
   buildRecognitionPrompt,
   normalizeRecognition,
+  reviewWarnings,
   type RawRecognition,
 } from "./recognition";
 
@@ -230,11 +231,11 @@ describe("normalizeRecognition — 國外單據(海外出差)", () => {
     expect(v.warnings.some((w) => w.includes("稅額"))).toBe(false);
   });
 
-  it("金額保留原幣、幣別保留 THB,並提醒需換算", () => {
+  it("金額保留原幣、幣別保留 THB,不附加每張都一樣的提示", () => {
     const v = ok(thaiStarbucks());
     expect(v.currency).toBe("THB");
     expect(v.amount).toBe("340.00");
-    expect(v.warnings.some((w) => w.includes("外幣單據") && w.includes("THB"))).toBe(true);
+    expect(v.warnings.some((w) => w.includes("原幣"))).toBe(false);
   });
 
   it("13 碼泰國統編照收,不因為不是 8 碼就被丟掉", () => {
@@ -455,5 +456,54 @@ describe("normalizeRecognition — 賣方名稱的中文", () => {
 
   it("沒有店名就沒有中文名稱(不留一個對不上原文的翻譯)", () => {
     expect(ok(raw({ sellerName: "", sellerNameZh: "星巴克" })).sellerNameZh).toBeNull();
+  });
+});
+
+describe("normalizeRecognition — 非伙食的項目", () => {
+  const nonMeal = (v: { warnings: string[] }) => v.warnings.filter((w) => w.includes("伙食"));
+  const withMeals = (input: unknown) => {
+    const r = normalizeRecognition(input, {
+      categoryCodes: ["transport", "meals"],
+      companyTaxId: COMPANY,
+      today: TODAY,
+    });
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+
+  it("有不是吃喝的東西就提醒,列出名稱與金額", () => {
+    const v = withMeals(
+      raw({
+        categoryCode: "meals",
+        items: [
+          { name: "Water", translation: "水", amount: "10", nonMeal: "no" },
+          { name: "Toothbrush", translation: "牙刷", amount: "35", nonMeal: "yes" },
+        ],
+      }),
+    );
+    expect(nonMeal(v)).toEqual(["有非伙食的項目:牙刷 35.00"]);
+    expect(v.lineItems.map((i) => i.nonMeal ?? false)).toEqual([false, true]);
+  });
+
+  it("購物袋不算,模型標錯也不提醒;襪子(ถุงเท้า)不會被當成袋子", () => {
+    const item = (name: string, translation: string) =>
+      withMeals(raw({ categoryCode: "meals", items: [{ name, translation, amount: "3", nonMeal: "yes" }] }));
+    expect(nonMeal(item("ถุงพลาสติก", ""))).toEqual([]);
+    expect(nonMeal(item("Plastic Bag L", ""))).toEqual([]);
+    expect(nonMeal(item("SBAG", "購物袋"))).toEqual([]);
+    expect(nonMeal(item("ถุงเท้า", "襪子"))).toHaveLength(1);
+    expect(nonMeal(item("Garbage plastic bag", "垃圾塑膠袋"))).toHaveLength(1);
+  });
+
+  it("沒有列品項時看分類:車資會提醒,伙食費不會", () => {
+    expect(nonMeal(withMeals(raw({ categoryCode: "transport", items: [] })))).toHaveLength(1);
+    expect(nonMeal(withMeals(raw({ categoryCode: "meals", items: [] })))).toEqual([]);
+    const food = [{ name: "Tea", translation: "茶", amount: "30", nonMeal: "no" }];
+    expect(nonMeal(withMeals(raw({ categoryCode: "transport", items: food })))).toEqual([]);
+  });
+
+  it("舊單據的外幣說明不算要核對的提示", () => {
+    expect(reviewWarnings(["外幣單據:金額 90.00 THB 為原幣,報帳時需自行換算台幣", "日期未讀出"])).toEqual(["日期未讀出"]);
+    expect(reviewWarnings(null)).toEqual([]);
   });
 });

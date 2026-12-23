@@ -33,6 +33,7 @@ export default async function NewReceiptPage({
       ) : null}
       <p className="muted small">
         偵測到電子發票條碼會自動帶入欄位並直接入帳;其他單據交給 AI 辨識或手動輸入。
+        一次選好幾張會先全部收下,再到<Link href="/receipts/review">待審核</Link>一起看。
       </p>
       <UploadForm categories={cats} />
       <p className="small muted">

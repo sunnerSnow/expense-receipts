@@ -1,13 +1,15 @@
 import "server-only";
 
-import { and, asc, eq } from "drizzle-orm";
-import { categories, receipts, type Db } from "@expense-receipts/db";
+import { and, asc, count, eq, isNotNull, min, ne, sql } from "drizzle-orm";
+import { categories, isUniqueViolation, receipts, type Db } from "@expense-receipts/db";
 import {
   CAPTURE_MAX_IMAGE_BYTES,
   buildRecognitionJsonSchema,
   buildRecognitionPrompt,
   imageMimeTypeOf,
   normalizeRecognition,
+  resolveShopName,
+  type KnownShop,
 } from "@expense-receipts/core";
 import type { FileStore } from "@expense-receipts/storage";
 import { todayInTaipei } from "./date-range";
@@ -16,30 +18,6 @@ import { env } from "./env";
 import { createRecognizer, TransientRecognitionError, type ReceiptRecognizer } from "./recognizer";
 import { getStores } from "./storage";
 import { getUsdRates } from "./exchange-rates";
-
-/** PostgreSQL unique_violation */
-const PG_UNIQUE_VIOLATION = "23505";
-
-/**
- * 沿著 cause 鏈找 PostgreSQL 錯誤代碼。
- *
- * 必要性:Drizzle 會把 pg 的原始錯誤包一層(`DrizzleQueryError.cause`),
- * 只看 `err.code` 抓不到 —— 結果去重衝突會變成未預期的例外,使用者看到的是
- * 一句看不懂的資料庫錯誤,而不是「這張可能重複上傳了」。
- */
-function pgErrorCode(err: unknown): string | undefined {
-  let cursor: unknown = err;
-  for (let depth = 0; depth < 5 && cursor !== null && typeof cursor === "object"; depth += 1) {
-    const code = (cursor as { code?: unknown }).code;
-    if (typeof code === "string") return code;
-    cursor = (cursor as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  return pgErrorCode(err) === PG_UNIQUE_VIOLATION;
-}
 
 /** 單次辨識的結果,供 `runRecognition` 決定要不要重試 */
 export type JobOutcome =
@@ -64,6 +42,26 @@ export async function markRecognitionFailed(
 async function markFailed(db: Db, receiptId: string, error: string): Promise<JobOutcome> {
   await markRecognitionFailed(db, receiptId, error);
   return { kind: "failed", error };
+}
+
+/**
+ * 去過的店與各種寫法用過幾次。不含這一張自己:重新辨識時,上次讀錯的店名
+ * 會蓋掉這次讀對的
+ */
+async function loadKnownShops(db: Db, receiptId: string): Promise<KnownShop[]> {
+  return db
+    .select({
+      sellerName: receipts.sellerName,
+      sellerNameZh: receipts.sellerNameZh,
+      sellerTaxId: receipts.sellerTaxId,
+      count: count(),
+      confirmedCount: sql<number>`(count(*) filter (where ${receipts.status} <> 'pending_review'))::int`,
+    })
+    .from(receipts)
+    .where(and(isNotNull(receipts.sellerName), ne(receipts.id, receiptId)))
+    .groupBy(receipts.sellerName, receipts.sellerNameZh, receipts.sellerTaxId)
+    // 用得一樣多時取先出現的,結果才固定
+    .orderBy(asc(min(receipts.createdAt)));
 }
 
 /**
@@ -181,6 +179,12 @@ export async function recognizeReceiptJob(deps: {
     ? (activeCategories.find((c) => c.code === v.categoryCode)?.id ?? null)
     : null;
 
+  /*
+    同一間店每次讀出來的名字會有出入:只留招牌名,店名一樣的沿用既有寫法與中文名(ADR-0013)。
+    這次實際讀到的原文留在 raw_data。
+  */
+  const shopName = resolveShopName(v, await loadKnownShops(db, receipt.id));
+
   try {
     await db
       .update(receipts)
@@ -188,8 +192,8 @@ export async function recognizeReceiptJob(deps: {
         docType: v.docType,
         invoiceNumber: v.invoiceNumber,
         invoiceDate: v.invoiceDate,
-        sellerName: v.sellerName,
-        sellerNameZh: v.sellerNameZh,
+        sellerName: shopName?.sellerName ?? null,
+        sellerNameZh: shopName?.sellerNameZh ?? null,
         sellerTaxId: v.sellerTaxId,
         buyerTaxId: v.buyerTaxId,
         currency: v.currency,

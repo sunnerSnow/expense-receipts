@@ -1,4 +1,5 @@
 export {
+  einvoiceTaxAmount,
   isEInvoiceLeftQr,
   isEInvoiceRightQr,
   parseEInvoiceQr,
@@ -9,6 +10,7 @@ export {
   assessDeductibility,
   canChangeReportInclusion,
   canTransitionStatus,
+  confirmBlocker,
   isExportable,
   RECEIPT_DOC_TYPES,
   RECEIPT_SOURCES,
@@ -24,6 +26,7 @@ export {
   buildRecognitionJsonSchema,
   buildRecognitionPrompt,
   normalizeRecognition,
+  reviewWarnings,
   type NormalizedRecognition,
   type RawRecognition,
   type RecognitionResult,
@@ -130,3 +133,25 @@ export {
   type RatesByDate,
 } from "./exchange-rate";
 export { resolvePrintedYear } from "./local-calendar";
+export {
+  canUnifyShopName,
+  cleanShopName,
+  groupByShop,
+  matchShop,
+  pickShopName,
+  resolveShopName,
+  type KnownShop,
+  type ShopIdentity,
+  type ShopMatch,
+  type ShopName,
+} from "./shop";
+export {
+  BATCH_ACTION_MAX,
+  BATCH_UPLOAD_MAX,
+  buildReviewDays,
+  type DuplicateHint,
+  type ReviewDay,
+  type ReviewItem,
+  type ReviewReceipt,
+  type ReviewShop,
+} from "./review-queue";

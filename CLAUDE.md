@@ -15,7 +15,7 @@ packages/config zod 環境變數驗證(parseEnv)+ 路徑解析(resolveFromRepoRo
 packages/storage 檔案儲存(FileStore):Cloudflare R2 或本機磁碟,由環境變數決定
                 (node 專屬;影像與匯出檔一律經它讀寫,見 ADR-0010)
 packages/auth   密碼雜湊(scrypt;只有 node 端會用,不可被 core 依賴)
-packages/intake 建立 AI 單據的唯一入口(確認影像已上傳 + 建空殼 + 開始辨識;
+packages/intake 建立 AI 單據與批次掃碼單據的唯一入口(確認影像已上傳 + 建空殼 + 開始辨識;
                 node 專屬,DB/儲存空間/辨識由呼叫端注入)
 ```
 

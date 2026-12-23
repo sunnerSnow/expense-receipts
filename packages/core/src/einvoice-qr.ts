@@ -49,6 +49,17 @@ export interface EInvoiceQr {
   encryptedVerification: string;
 }
 
+/**
+ * 稅額 = 總計 − 銷售額。有些店家的條碼不分開記銷售額(填 0),這時不知道稅額是多少,
+ * 回傳 null,不能把整筆總額當成稅額。
+ */
+export function einvoiceTaxAmount(
+  invoice: Pick<EInvoiceQr, "salesAmount" | "totalAmount">,
+): number | null {
+  const { salesAmount, totalAmount } = invoice;
+  return salesAmount > 0 && salesAmount <= totalAmount ? totalAmount - salesAmount : null;
+}
+
 const HEADER_LENGTH = 77;
 const INVOICE_NUMBER_RE = /^[A-Z]{2}\d{8}$/;
 const HEX8_RE = /^[0-9A-Fa-f]{8}$/;

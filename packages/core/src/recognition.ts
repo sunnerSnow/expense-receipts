@@ -38,7 +38,7 @@ export interface RawRecognition {
   taxAmount: string;
   categoryCode: string;
   summary: string;
-  items: { name: string; translation: string; amount: string }[];
+  items: { name: string; translation: string; amount: string; nonMeal?: string }[];
 }
 
 /** 正規化後、可直接寫進 receipts 的形狀 */
@@ -144,7 +144,12 @@ ${cats}
    折扣、服務費、稅額這類不是商品的列也照列。單據上沒有列品項就回空陣列 []。
    translation 是品名的**繁體中文翻譯**(例如 "Caffe Latte Tall" → "中杯拿鐵");
    品名本來就是中文、或看不懂無法翻譯時回空字串 —— 不要亂猜。
-10. **sellerName 照抄單據上的店名原文**;sellerNameZh 是它的繁體中文名稱:有通用中文名的
+   nonMeal:這張單據主要拿來報伙食費,**不是吃的或喝的東西**回 "yes"(日用品、藥品、
+   菸、文具、衣物、紀念品、車資、住宿…),其他回 "no"。購物袋、餐具、外送費、服務費、
+   稅、折扣一律回 "no";看不懂是什麼也回 "no"。
+10. **sellerName 只要店名(招牌上的名字),照抄單據上的原文**。不要加公司名、分店名、
+    商場名、地址與店號:「CP ALL,7-Eleven <地址>(24283)」回 7-Eleven,
+    「RDCL-KFC 83169 KFC EMSPHERE」回 KFC。只印了公司名時才回公司名。sellerNameZh 是它的繁體中文名稱:有通用中文名的
     用通用名(如 "Starbucks" → "星巴克"),沒有就照字面翻譯。店名本來就是中文時回空字串。
 
 ## 國外單據(海外出差)
@@ -171,7 +176,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       invoiceNumber: { type: "string", description: "統一發票號碼,如 AB12345678;無則空字串" },
       printedYear: { type: "string", description: "單據上印的年份,照抄不換算,如 69、115、2026;沒印則空字串" },
       invoiceDate: { type: "string", description: "西元 YYYY-MM-DD;判讀不出則空字串" },
-      sellerName: { type: "string", description: "賣方(店家)名稱,照抄單據原文;無則空字串" },
+      sellerName: { type: "string", description: "店名(招牌名)原文,不含公司名、分店名、地址、店號;無則空字串" },
       sellerNameZh: {
         type: "string",
         description: "賣方名稱的繁體中文;原文已是中文或無法翻譯則空字串",
@@ -199,8 +204,13 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
               description: "品名的繁體中文翻譯;原文已是中文或無法翻譯則空字串",
             },
             amount: { type: "string", description: "該列金額,純數字字串;讀不出則空字串" },
+            nonMeal: {
+              type: "string",
+              enum: ["yes", "no"],
+              description: "不是吃喝的東西回 yes;食物飲料、購物袋、服務費、稅、折扣、看不懂的回 no",
+            },
           },
-          required: ["name", "translation", "amount"],
+          required: ["name", "translation", "amount", "nonMeal"],
         },
       },
     },
@@ -325,6 +335,50 @@ function normalizeTranslation(raw: string, original: string): string | null {
   return s === "" || s === original ? null : s;
 }
 
+/** 購物袋不算非伙食:提示詞已經交代過,這裡再擋一次,免得模型偶爾標錯 */
+const SHOPPING_BAG_RE =
+  /購物袋|塑膠袋|環保袋|紙袋|(?:shopping|plastic|paper|carrier) bag|ถุง(?:พลาสติก|หิ้ว|ผ้า|กระดาษ)/i;
+/** 垃圾袋是日用品,不是購物袋 */
+const GARBAGE_BAG_RE = /垃圾|garbage|trash|ขยะ/i;
+
+function isShoppingBag(text: string): boolean {
+  return SHOPPING_BAG_RE.test(text) && !GARBAGE_BAG_RE.test(text);
+}
+
+/** 伙食費的分類代碼(見 categories.ts) */
+const MEALS_CATEGORY_CODE = "meals";
+
+/** 有不是吃喝的東西時的提示;沒有就回 null */
+function nonMealWarning(
+  items: readonly ReceiptLineItem[],
+  categoryCode: string | null,
+  categoryCodes: readonly string[],
+): string | null {
+  const others = items.filter((i) => i.nonMeal);
+  if (others.length > 0) {
+    const names = others.map((i) => `${i.translation ?? i.name}${i.amount === null ? "" : ` ${i.amount}`}`);
+    return `有非伙食的項目:${names.join("、")}`;
+  }
+  // 車票、住宿常常沒有列品項,只能從分類看
+  if (
+    items.length === 0 &&
+    categoryCode !== null &&
+    categoryCode !== MEALS_CATEGORY_CODE &&
+    categoryCodes.includes(MEALS_CATEGORY_CODE)
+  ) {
+    return "這張看起來不是伙食費,請確認要不要報";
+  }
+  return null;
+}
+
+/** 舊單據上每張外幣都有的說明,不是要人核對的事(2026-12-23 起不再產生) */
+const LEGACY_CURRENCY_NOTE = "外幣單據:金額";
+
+/** 真的要人核對的提示。讀 `recognition_warnings` 的畫面都要經過這裡 */
+export function reviewWarnings(warnings: readonly string[] | null): string[] {
+  return (warnings ?? []).filter((w) => !w.startsWith(LEGACY_CURRENCY_NOTE));
+}
+
 /**
  * 品項明細:只留有品名的列,金額讀不出來就留空(不因為一列讀錯丟掉整張)。
  * 模型沒回或回的不是陣列時當成沒有品項。
@@ -347,6 +401,9 @@ function normalizeLineItems(raw: unknown): ReceiptLineItem[] {
       name,
       translation,
       amount: amount === null ? null : negative ? `-${amount}` : amount,
+      ...(field(row, "nonMeal") === "yes" && !isShoppingBag(`${name} ${translation ?? ""}`)
+        ? { nonMeal: true }
+        : {}),
     });
   }
   return items;
@@ -477,15 +534,14 @@ export function normalizeRecognition(
     }
   }
 
-  if (currency !== "TWD") {
-    // 金額存原幣(見 domain-model);匯出清單不會自動換算成台幣(ADR-0005)
-    warnings.push(`外幣單據:金額 ${amount} ${currency} 為原幣,報帳時需自行換算台幣`);
-  }
-
   const categoryCodeRaw = field(obj, "categoryCode");
   const categoryCode =
     categoryCodeRaw !== "" && options.categoryCodes.includes(categoryCodeRaw) ? categoryCodeRaw : null;
   if (categoryCode === null) warnings.push("分類未能判斷,請手動選擇");
+
+  const lineItems = normalizeLineItems(obj.items);
+  const nonMeal = nonMealWarning(lineItems, categoryCode, options.categoryCodes);
+  if (nonMeal !== null) warnings.push(nonMeal);
 
   const sellerNameRaw = field(obj, "sellerName");
   const summaryRaw = field(obj, "summary");
@@ -507,7 +563,7 @@ export function normalizeRecognition(
       categoryCode,
       deductibility: assessDeductibility({ docType, buyerTaxId, companyTaxId: options.companyTaxId }),
       summary: summaryRaw === "" ? null : summaryRaw,
-      lineItems: normalizeLineItems(obj.items),
+      lineItems,
       warnings,
     },
   };

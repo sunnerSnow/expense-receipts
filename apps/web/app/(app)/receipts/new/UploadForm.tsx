@@ -3,15 +3,17 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import {
   DOC_TYPE_GROUPS,
+  einvoiceTaxAmount,
   formatAmount,
   isEInvoiceLeftQr,
   parseEInvoiceQr,
   type EInvoiceQr,
 } from "@expense-receipts/core";
-import type { QrDecodeResponse } from "./qr-worker";
 import { DOC_TYPE_GROUP_LABELS } from "@/lib/labels";
 import { uploadImage } from "@/lib/upload-client";
 import { createReceipt, type ActionState } from "../actions";
+import { BatchUpload } from "./BatchUpload";
+import { readQr } from "./decode-qr";
 
 type Category = { id: string; name: string };
 
@@ -24,104 +26,6 @@ type Decoded =
 /** QR 解不到時的兩條路;預設走 AI(Phase 2 的重點就是省下手打) */
 type Fallback = "ai" | "manual";
 
-
-/**
- * 解碼時把長邊縮到這個尺寸。
- *
- * 為什麼一定要縮:手機照片是 4000×3000 ≈ 1200 萬像素,jsQR 是**同步**運算,
- * 直接掃原圖會鎖死主執行緒好幾十秒 —— 畫面看起來就是完全凍住。
- * QR 偵測需要的是每個模組 2~3 像素,不是整張高解析度。
- *
- * 兩段式:先用 1600(快),沒找到再用 2600 試一次(電子發票的 QR 在整張照片裡
- * 佔比很小,縮太多可能讀不到)。
- */
-const DECODE_EDGES = [1600, 2600] as const;
-
-/** 解碼逾時上限:超過就放棄走 AI 辨識,不讓使用者卡在灰掉的按鈕前 */
-const DECODE_TIMEOUT_MS = 8000;
-
-/** 把 bitmap 縮到指定長邊,取出 RGBA 像素(原生實作,主執行緒跑很快) */
-function extractPixels(
-  bitmap: ImageBitmap,
-  maxEdge: number,
-): { buffer: ArrayBuffer; width: number; height: number } | null {
-  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.drawImage(bitmap, 0, 0, width, height);
-
-  const { data } = ctx.getImageData(0, 0, width, height);
-  return { buffer: data.buffer as ArrayBuffer, width, height };
-}
-
-/** 把一份像素丟給 worker 解碼 */
-function decodeInWorker(
-  worker: Worker,
-  payload: { buffer: ArrayBuffer; width: number; height: number },
-): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    const onMessage = (event: MessageEvent<QrDecodeResponse>) => {
-      cleanup();
-      if ("error" in event.data) reject(new Error(event.data.error));
-      else resolve(event.data.text);
-    };
-    const onError = (event: ErrorEvent) => {
-      cleanup();
-      reject(new Error(event.message || "worker 錯誤"));
-    };
-    function cleanup() {
-      worker.removeEventListener("message", onMessage);
-      worker.removeEventListener("error", onError);
-    }
-    worker.addEventListener("message", onMessage);
-    worker.addEventListener("error", onError);
-    // transfer:像素陣列直接移交,不複製
-    worker.postMessage(payload, [payload.buffer]);
-  });
-}
-
-/**
- * 在瀏覽器解碼影像上的 QR。目前一次只取找到的第一顆條碼:
- * 若是電子發票左條碼(含所有帳務關鍵欄位)即採用;右條碼(接續品項)暫不處理。
- *
- * 先掃縮小版(快),沒找到再掃大一級 —— 電子發票的 QR 在整張照片裡佔比很小,
- * 縮太多可能讀不到。因為跑在 worker 裡,多掃一輪不會讓畫面卡住。
- */
-async function decodeQr(worker: Worker, file: File): Promise<string | null> {
-  const bitmap = await createImageBitmap(file);
-  try {
-    for (const edge of DECODE_EDGES) {
-      const payload = extractPixels(bitmap, edge);
-      if (!payload) return null;
-      const found = await decodeInWorker(worker, payload);
-      if (found) return found;
-      // 原圖比這一級還小,再放大掃一次沒有意義
-      if (Math.max(bitmap.width, bitmap.height) <= edge) break;
-    }
-    return null;
-  } finally {
-    bitmap.close?.();
-  }
-}
-
-/** 逾時就當作「沒有條碼」,交給 AI 辨識 —— 卡住不動比辨識失敗更難處理 */
-async function decodeQrWithTimeout(worker: Worker, file: File): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DECODE_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([decodeQr(worker, file), timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 export function UploadForm({ categories }: { categories: Category[] }) {
   const [state, formAction, pending] = useActionState(createReceipt, {} as ActionState);
@@ -137,38 +41,27 @@ export function UploadForm({ categories }: { categories: Category[] }) {
   const previewUrlRef = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const workerRef = useRef<Worker | null>(null);
+  /** 一次選了好幾張:改走批次上傳,不顯示單張的欄位 */
+  const [batch, setBatch] = useState<{ key: string; files: File[] } | null>(null);
 
-  // 外部資源清理:QR 解碼用的 Web Worker 延後建立(選檔時才需要),離開頁面時收掉;
-  // 預覽圖的 object URL 也在這裡釋放(它佔著整張照片的記憶體)
+  // 外部資源清理:預覽圖的 object URL 佔著整張照片的記憶體,離開頁面時釋放
   useEffect(() => {
     return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
     };
   }, []);
 
-  /** 建不出 worker(舊瀏覽器、被政策擋掉)時回 null,改直接走 AI 辨識 */
-  function getWorker(): Worker | null {
-    if (!workerRef.current) {
-      try {
-        workerRef.current = new Worker(new URL("./qr-worker.ts", import.meta.url));
-      } catch {
-        return null;
-      }
-    }
-    return workerRef.current;
-  }
-
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
+    const file = files[0];
     setUploadError(null);
+    setDecoding(false);
     // 換了一張(或取消選取):上一張的預覽用不到了
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     previewUrlRef.current = null;
-    if (!file) {
+    setBatch(files.length > 1 ? { key: crypto.randomUUID(), files } : null);
+    if (!file || files.length > 1) {
       setPicked(null);
       setDecoded(null);
       return;
@@ -180,29 +73,16 @@ export function UploadForm({ categories }: { categories: Category[] }) {
     // 先讓表單可用(預設 AI 辨識),解碼是「有找到才升級成掃碼模式」的加分項。
     // 這樣即使解碼慢或失敗,使用者也不會卡在灰掉的按鈕前。
     setDecoded({ mode: "fallback", note: "正在檢查有沒有電子發票條碼…" });
-    const worker = getWorker();
-    if (!worker) {
-      // 沒有 worker 就不在主執行緒硬掃(那會凍住畫面),直接交給 AI 辨識
-      setDecoded({ mode: "fallback", note: "這個瀏覽器無法在本機解條碼。" });
-      setDecoding(false);
-      return;
-    }
-    try {
-      const raw = await decodeQrWithTimeout(worker, file);
-      if (raw && isEInvoiceLeftQr(raw)) {
-        const invoice = parseEInvoiceQr(raw);
-        setDecoded(invoice ? { mode: "qr", invoice } : { mode: "fallback", note: "條碼解析失敗。" });
-      } else {
-        setDecoded({
-          mode: "fallback",
-          note: raw ? "未偵測到電子發票條碼。" : "影像中沒有可讀取的條碼。",
-        });
-      }
-    } catch {
-      setDecoded({ mode: "fallback", note: "無法在瀏覽器讀取這張影像。" });
-    } finally {
-      setDecoding(false);
-    }
+    const raw = await readQr(file);
+    // 解碼期間又換了一張:這個結果是上一張的,不能套到現在這張
+    if (previewUrlRef.current !== previewUrl) return;
+    const invoice = raw && isEInvoiceLeftQr(raw) ? parseEInvoiceQr(raw) : null;
+    setDecoded(
+      invoice
+        ? { mode: "qr", invoice }
+        : { mode: "fallback", note: raw ? "未偵測到電子發票條碼。" : "影像中沒有可讀取的條碼。" },
+    );
+    setDecoding(false);
   }
 
   /**
@@ -250,10 +130,12 @@ export function UploadForm({ categories }: { categories: Category[] }) {
             className="input"
             type="file"
             accept="image/*"
+            multiple
             required
+            disabled={uploading}
             onChange={onFileChange}
           />
-          <span className="field-hint">可以直接拍照,也可以從相簿或檔案選既有照片。</span>
+          <span className="field-hint">可以直接拍照,也可以從相簿一次選好幾張。</span>
         </div>
 
         {/*
@@ -270,6 +152,8 @@ export function UploadForm({ categories }: { categories: Category[] }) {
           </p>
         ) : null}
       </div>
+
+      {batch ? <BatchUpload key={batch.key} files={batch.files} onRunningChange={setUploading} /> : null}
 
       {decoded === null ? null : decoded.mode === "fallback" ? (
         <>
@@ -420,36 +304,38 @@ export function UploadForm({ categories }: { categories: Category[] }) {
         解碼期間仍鎖住送出:如果這張是電子發票,搶先送出會白花一次 AI 辨識、
         還得人工確認。縮圖 + worker 後解碼通常不到 1 秒,且有 8 秒逾時上限兜底。
       */}
-      <div className="actions-bar">
-        <div className="actions-bar-inner">
-          <button
-            type="submit"
-            className="btn btn-primary btn-block"
-            disabled={busy || decoding || decoded === null}
-          >
-            {busy ? (
-              <>
-                <span className="spinner" aria-hidden="true" /> {uploading ? "上傳照片中…" : "儲存中…"}
-              </>
-            ) : decoding ? (
-              "檢查條碼中…"
-            ) : decoded === null ? (
-              "先選一張單據影像"
-            ) : decoded.mode === "fallback" && fallback === "ai" ? (
-              "上傳並辨識"
-            ) : (
-              "儲存單據"
-            )}
-          </button>
+      {batch ? null : (
+        <div className="actions-bar">
+          <div className="actions-bar-inner">
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={busy || decoding || decoded === null}
+            >
+              {busy ? (
+                <>
+                  <span className="spinner" aria-hidden="true" /> {uploading ? "上傳照片中…" : "儲存中…"}
+                </>
+              ) : decoding ? (
+                "檢查條碼中…"
+              ) : decoded === null ? (
+                "先選一張單據影像"
+              ) : decoded.mode === "fallback" && fallback === "ai" ? (
+                "上傳並辨識"
+              ) : (
+                "儲存單據"
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </form>
   );
 }
 
 /** 掃到電子發票條碼:欄位已是財政部規格的一手資料,只給人確認一眼就直接入帳 */
 function QrFieldset({ invoice, categories }: { invoice: EInvoiceQr; categories: Category[] }) {
-  const taxAmount = invoice.totalAmount - invoice.salesAmount;
+  const taxAmount = einvoiceTaxAmount(invoice);
 
   return (
     <section className="card">
@@ -459,7 +345,7 @@ function QrFieldset({ invoice, categories }: { invoice: EInvoiceQr; categories: 
       <input type="hidden" name="sellerTaxId" value={invoice.sellerTaxId} />
       <input type="hidden" name="buyerTaxId" value={invoice.buyerTaxId ?? ""} />
       <input type="hidden" name="amount" value={String(invoice.totalAmount)} />
-      <input type="hidden" name="taxAmount" value={String(taxAmount)} />
+      <input type="hidden" name="taxAmount" value={taxAmount ?? ""} />
       <input type="hidden" name="rawData" value={JSON.stringify(invoice)} />
 
       <div className="row-between">
@@ -493,7 +379,9 @@ function QrFieldset({ invoice, categories }: { invoice: EInvoiceQr; categories: 
             </tr>
             <tr>
               <th scope="row">稅額</th>
-              <td className="num">{formatAmount(String(taxAmount), "TWD")}</td>
+              <td className="num">
+                {taxAmount === null ? "條碼沒有記載" : formatAmount(String(taxAmount), "TWD")}
+              </td>
             </tr>
           </tbody>
         </table>

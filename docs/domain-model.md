@@ -34,8 +34,8 @@ users ──< receipts >── categories
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
 | `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
 | `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進統計、匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
-| `seller_name_zh` | 賣方名稱的繁體中文(AI 翻的,給人看);`seller_name` 保留單據原文。匯出清單兩個都帶:「賣方名稱」是原文,「賣方名稱(中文)」是這一欄。店名被人改過就清掉 |
-| `line_items` | 單據上的品項明細 `[{name, translation, amount}]`(AI 辨識讀出來的;name 是原文,translation 是繁體中文翻譯、原文已是中文時為 null;amount 讀不出為 null、折扣為負數)。只在明細頁顯示供核對,**不進匯出清單**;重新辨識時整份換掉;目前不能手動編輯 |
+| `seller_name_zh` | 賣方名稱的繁體中文(AI 翻的,給人看);`seller_name` 是招牌名原文(不含店號、分店、公司名);店名一樣時沿用既有的寫法與中文名,不會換成別的店名(ADR-0013),這張實際讀到的在 `raw_data`。匯出清單兩個都帶:「賣方名稱」是原文,「賣方名稱(中文)」是這一欄。店名被人改過就清掉 |
+| `line_items` | 單據上的品項明細 `[{name, translation, amount}]`(AI 辨識讀出來的;name 是原文,translation 是繁體中文翻譯、原文已是中文時為 null;amount 讀不出為 null、折扣為負數;`nonMeal: true` = AI 判斷不是吃喝的東西,購物袋不算)。只在明細頁顯示供核對,**不進匯出清單**;重新辨識時整份換掉;目前不能手動編輯 |
 | `raw_data` | 辨識原始資料(QR 原文,或 AI 的供應商/模型/token 用量/回傳 JSON),追溯用 |
 | `recognition_status` | none / queued / succeeded / failed —— AI 辨識的進度,與 `status` 分離 |
 | `recognition_error` | 辨識失敗原因(給人看的訊息) |
@@ -80,7 +80,7 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported(�
 ```
 
 - 轉換規則的唯一出口:`packages/core` 的 `canTransitionStatus()`
-- source='qr' 建立時直接 confirmed(QR 資料 100% 準確)
+- source='qr' 建立時直接 confirmed(QR 資料 100% 準確);例外:批次上傳掃到的停在 pending_review,等人一起審
 - source='manual' 建立時直接 confirmed(上傳者當場輸入即已核對,自用免二次確認)
 - source='ai' 一律從 pending_review 開始,必經人工確認才 confirmed
 
@@ -153,7 +153,7 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported(�
 - 台灣專屬的欄位驗證(8 碼統編、2 字母+8 數字發票號碼、5% 營業稅比例)只在
   `currency === 'TWD'` 且 `doc_type !== 'foreign'` 時套用 —— 泰國 VAT 是 7%、
   統編 13 碼,硬套只會製造假警告。
-- **統計與匯出不換算台幣**(當日上限會換成美金比較,見 ADR-0012):辨識時會加一條 warning 提醒需自行換算。要在報表/匯出
+- **統計與匯出不換算台幣**(當日上限會換成美金比較,見 ADR-0012):畫面一律顯示原幣。要在報表/匯出
   自動換算需先決定匯率來源(實際刷卡金額 / 月平均匯率 / 會計指定),見 roadmap。
 
 ## 不變量(依執行強度排序,見 engineering-playbook 第二節)
@@ -166,6 +166,7 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported(�
 | 分類/來源/狀態值合法 | Drizzle text enum + TypeScript 型別 |
 | 影像只增不刪、不可覆寫 | 刪除 API 不碰檔案;已建單的 id 不發上傳網址、本機上傳端點回 409;`FileStore` 介面沒有刪除方法 |
 | 單據一定有憑證 | 建單前 `findUploadedImage()` 向儲存空間確認影像存在且大小合法 |
+| 批次動作不會動到已確認或已匯出的 | 確認、刪除、不列入、重新辨識的條件都帶 `status='pending_review'`;統一店名帶 `status<>'exported'` |
 | AI 結果不會直接入帳 | 辨識的更新語句從不寫 `status`;確認動作另有前置檢查 |
 | 外幣金額不被當台幣加總 | core `summarizeReceipts()` 依 currency 分組;台幣總額不含外幣 |
 | 辨識中的單據不被人工覆寫 | server action 檢查 `recognition_status='queued'` 就拒絕編輯/確認 |

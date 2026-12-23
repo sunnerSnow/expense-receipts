@@ -132,7 +132,7 @@ export const receipts = pgTable(
      * **不進匯出清單** —— 會計要的是一張單據一列。沒有品項或不是 AI 單據時為 NULL。
      */
     lineItems: jsonb("line_items").$type<
-      { name: string; translation?: string | null; amount: string | null }[]
+      { name: string; translation?: string | null; amount: string | null; nonMeal?: boolean }[]
     >(),
     exportBatchId: uuid("export_batch_id").references(() => exportBatches.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

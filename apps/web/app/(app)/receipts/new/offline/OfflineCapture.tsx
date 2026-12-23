@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CAPTURE_NOTE_MAX_LENGTH } from "@expense-receipts/core";
 import {
   enqueue,
@@ -29,6 +30,7 @@ function formatSize(bytes: number): string {
 type Reach = boolean | null;
 
 export function OfflineCapture() {
+  const router = useRouter();
   const [supported, setSupported] = useState(true);
   const [reach, setReach] = useState<Reach>(null);
   const [items, setItems] = useState<PendingUpload[]>([]);
@@ -73,6 +75,8 @@ export function OfflineCapture() {
   async function flushAndReport(reachable: boolean, savedJustNow: boolean) {
     const r = reachable ? await flushQueue(true) : null;
     await refresh();
+    // 建單走的是 API,不會清掉切頁快取;不清的話回列表會看不到剛送出的單據
+    if (r && r.sent > 0) router.refresh();
 
     if (r && r.sent > 0) setNotice(`已送出 ${r.sent} 筆,交給 AI 辨識中。`);
     else if (savedJustNow) setNotice("已存進手機。有網路時打開這個 App 就會自動送出。");

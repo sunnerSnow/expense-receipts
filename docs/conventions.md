@@ -86,6 +86,14 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 - 對外提供檔案下載時,位置一律取自 DB、經 `FileStore` 讀取(它會擋路徑逃逸)
 - UI 上要明確寫出「此操作不可逆」與影響筆數
 
+### 批次動作(`receipts/review/actions.ts`)
+
+- 畫面上勾了什麼不算數:每個動作的 UPDATE / DELETE 都自己帶狀態條件,不符合的原樣留著,
+  並回報有幾張沒處理
+- 能不能確認入帳只問 core 的 `confirmBlocker()`,單張與批次共用
+- 讀 `recognition_warnings` 給人看的地方都經過 core 的 `reviewWarnings()`;不要加「每張都有」的
+  提示,會把真正要看的淹沒
+
 ## 4c. 認證
 
 - 密碼雜湊只用 `packages/auth`(Node 內建 scrypt);**不要放進 `packages/core`**
@@ -190,6 +198,8 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 - 處理影像前先縮到夠用的尺寸(QR 偵測每個模組 2~3 像素就夠,不需要原解析度)
 - 建不出 worker 時要有退路(直接走伺服器端辨識),不要 fallback 回主執行緒硬算
 - 任何等待都要有逾時上限,並且不要讓送出按鈕永遠停在 disabled
+- 一件工作一個 worker,做完就關(`new/decode-qr.ts`):共用的話,逾時那一件晚到的結果
+  會被下一件收走
 
 ## 7c. 不要在 dev server 執行中動它的 .next
 
