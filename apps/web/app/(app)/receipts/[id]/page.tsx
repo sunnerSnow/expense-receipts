@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import { isRecognitionStale } from "@expense-receipts/core";
+import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ReceiptDetail } from "./ReceiptDetail";
 
@@ -13,18 +14,21 @@ export default async function ReceiptDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
+  await requireUser();
   const { id } = await params;
   const db = getDb();
 
-  const rows = await db.select().from(receipts).where(eq(receipts.id, id)).limit(1);
+  const [rows, cats] = await Promise.all([
+    db.select().from(receipts).where(eq(receipts.id, id)).limit(1),
+    db
+      .select({ id: categories.id, name: categories.name })
+      .from(categories)
+      .where(eq(categories.isActive, true))
+      .orderBy(asc(categories.sortOrder)),
+  ]);
   const rec = rows[0];
   if (!rec) notFound();
-
-  const cats = await db
-    .select({ id: categories.id, name: categories.name })
-    .from(categories)
-    .where(eq(categories.isActive, true))
-    .orderBy(asc(categories.sortOrder));
 
   return (
     <ReceiptDetail

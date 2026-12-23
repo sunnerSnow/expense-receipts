@@ -8,8 +8,9 @@ import {
   summarizeReceipts,
   type DateRange,
 } from "@expense-receipts/core";
+import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { findOverLimitDays } from "@/lib/daily-limit";
+import { checkDailyLimit } from "@/lib/daily-limit";
 import {
   currentMonthRange,
   rangeQuery,
@@ -41,6 +42,8 @@ export default async function ExportsPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string; month?: string }>;
 }) {
+  // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
+  await requireUser();
   const sp = await searchParams;
   const db = getDb();
 
@@ -50,7 +53,7 @@ export default async function ExportsPage({
    * 沒指定區間時就用這一段當預設:使用者進來先看到「還有哪些沒匯出」,
    * 再自己把區間縮到某一趟出差。預設用當月的話常常是 0 筆,會以為匯出壞了。
    */
-  const [waiting] = await db
+  const waitingQuery = db
     .select({
       first: sql<string | null>`min(${receipts.invoiceDate})`,
       last: sql<string | null>`max(${receipts.invoiceDate})`,
@@ -65,54 +68,8 @@ export default async function ExportsPage({
         isNotNull(receipts.invoiceDate),
       ),
     );
-  const waitingRange: DateRange | null =
-    waiting?.first && waiting.last ? { start: waiting.first, end: waiting.last } : null;
-
-  const requested = readRequestedRange(sp);
-  const range: DateRange =
-    requested.kind === "ok" ? requested.range : (waitingRange ?? currentMonthRange());
-  const label = formatDateRange(range);
-  const inRange = and(
-    gte(receipts.invoiceDate, range.start),
-    lte(receipts.invoiceDate, range.end),
-  );
-
-  // 預覽:這個區間「已確認且尚未匯出」的單據 —— 就是按下匯出會被帶走的那些
-  const pending = await db
-    .select({
-      amount: receipts.amount,
-      currency: receipts.currency,
-      categoryId: receipts.categoryId,
-      deductibility: receipts.deductibility,
-    })
-    .from(receipts)
-    .where(
-      and(
-        eq(receipts.status, "confirmed"),
-        eq(receipts.excludedFromReport, false),
-        isNull(receipts.exportBatchId),
-        inRange,
-      ),
-    );
-
-  const summary = summarizeReceipts(pending);
-
-  // 超過當日上限的日子:匯出前再提醒一次(已匯出就不能再改了)
-  const overLimit = await findOverLimitDays(range);
-
-  // 這個區間還沒確認的筆數:提醒使用者「先去確認,不然這批不會被匯出」
-  const unconfirmed = await db
-    .select({ id: receipts.id })
-    .from(receipts)
-    .where(
-      and(
-        eq(receipts.status, "pending_review"),
-        eq(receipts.excludedFromReport, false),
-        inRange,
-      ),
-    );
-
-  const batches = await db
+  // 匯出紀錄跟區間無關,一起查
+  const batchesQuery = db
     .select({
       id: exportBatches.id,
       periodYear: exportBatches.periodYear,
@@ -130,12 +87,63 @@ export default async function ExportsPage({
     .leftJoin(users, eq(exportBatches.createdBy, users.id))
     .orderBy(desc(exportBatches.createdAt));
 
+  const [[waiting], batches] = await Promise.all([waitingQuery, batchesQuery]);
+  const waitingRange: DateRange | null =
+    waiting?.first && waiting.last ? { start: waiting.first, end: waiting.last } : null;
+
+  const requested = readRequestedRange(sp);
+  const range: DateRange =
+    requested.kind === "ok" ? requested.range : (waitingRange ?? currentMonthRange());
+  const label = formatDateRange(range);
+  const inRange = and(
+    gte(receipts.invoiceDate, range.start),
+    lte(receipts.invoiceDate, range.end),
+  );
+
+  // 預覽:這個區間「已確認且尚未匯出」的單據 —— 就是按下匯出會被帶走的那些
+  const pendingQuery = db
+    .select({
+      amount: receipts.amount,
+      currency: receipts.currency,
+      categoryId: receipts.categoryId,
+      deductibility: receipts.deductibility,
+    })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.status, "confirmed"),
+        eq(receipts.excludedFromReport, false),
+        isNull(receipts.exportBatchId),
+        inRange,
+      ),
+    );
+
+  // 這個區間還沒確認的筆數:提醒使用者「先去確認,不然這批不會被匯出」
+  const unconfirmedQuery = db
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.status, "pending_review"),
+        eq(receipts.excludedFromReport, false),
+        inRange,
+      ),
+    );
+
+  const [pending, unconfirmed, { over: overLimit, uncertain }] = await Promise.all([
+    pendingQuery,
+    unconfirmedQuery,
+    // 超過當日上限的日子:匯出前再提醒一次(已匯出就不能再改了)
+    checkDailyLimit(range),
+  ]);
+  const summary = summarizeReceipts(pending);
+
   return (
     <>
       <h1>匯出</h1>
       <p className="muted small">
         選一段日期(例如一趟出差的第一天到最後一天),把這段期間<strong>已確認</strong>的單據產成
-        CSV 清單 + 憑證影像 zip,並標記為<strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。
+        一份 CSV 清單,以及一個 zip(清單 +「收據照片」資料夾,照片依清單編號命名),並標記為<strong>已匯出</strong>。已匯出是終態,之後不可修改或刪除。
         待確認與「不列入報帳」的單據不會被帶走。
       </p>
 
@@ -222,12 +230,25 @@ export default async function ExportsPage({
         </p>
       ) : null}
 
+      {uncertain.length > 0 ? (
+        <p className="banner banner-warn">
+          <span>
+            有 <strong>{uncertain.length}</strong> 天的單據查不到當天匯率,無法判斷有沒有超過上限:
+            {uncertain
+              .map((d) => `${d.date.slice(5).replace("-", "/")}(${d.missingRates.join("、")})`)
+              .join("、")}
+            。
+          </span>
+        </p>
+      ) : null}
+
       <ExportForm
         from={range.start}
         to={range.end}
         label={label}
         count={summary.count}
         overLimitDays={overLimit.length}
+        uncertainDays={uncertain.length}
       />
 
       <h2>匯出紀錄</h2>
@@ -250,7 +271,7 @@ export default async function ExportsPage({
                 <span className="tnum">{b.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
                 <span>{b.createdByName ?? "—"}</span>
                 {b.filePath ? <a href={`/exports/${b.id}/download?file=csv`}>下載 CSV</a> : null}
-                {b.imageZipPath ? <a href={`/exports/${b.id}/download?file=zip`}>影像 zip</a> : null}
+                {b.imageZipPath ? <a href={`/exports/${b.id}/download?file=zip`}>下載 zip(含照片)</a> : null}
               </span>
             </div>
           ))}

@@ -10,10 +10,12 @@ import {
   normalizeRecognition,
 } from "@expense-receipts/core";
 import type { FileStore } from "@expense-receipts/storage";
+import { todayInTaipei } from "./date-range";
 import { getDb } from "./db";
 import { env } from "./env";
 import { createRecognizer, TransientRecognitionError, type ReceiptRecognizer } from "./recognizer";
 import { getStores } from "./storage";
+import { getUsdRates } from "./exchange-rates";
 
 /** PostgreSQL unique_violation */
 const PG_UNIQUE_VIOLATION = "23505";
@@ -41,7 +43,7 @@ function isUniqueViolation(err: unknown): boolean {
 
 /** 單次辨識的結果,供 `runRecognition` 決定要不要重試 */
 export type JobOutcome =
-  | { kind: "done" }
+  | { kind: "done"; invoiceDate: string | null; currency: string }
   | { kind: "skipped"; reason: string }
   | { kind: "failed"; error: string }
   /** 暫時性錯誤:單據仍留在 queued,值得再試一次 */
@@ -79,7 +81,16 @@ export async function recognizeReceiptJob(deps: {
 }): Promise<JobOutcome> {
   const { db, uploads, recognizer, companyTaxId, receiptId } = deps;
 
-  const rows = await db.select().from(receipts).where(eq(receipts.id, receiptId)).limit(1);
+  const today = todayInTaipei();
+  // 分類清單跟單據互不相關,一起查
+  const [rows, activeCategories] = await Promise.all([
+    db.select().from(receipts).where(eq(receipts.id, receiptId)).limit(1),
+    db
+      .select({ id: categories.id, code: categories.code, name: categories.name })
+      .from(categories)
+      .where(eq(categories.isActive, true))
+      .orderBy(asc(categories.sortOrder)),
+  ]);
   const receipt = rows[0];
   if (!receipt) return { kind: "skipped", reason: "單據已不存在" };
 
@@ -117,12 +128,7 @@ export async function recognizeReceiptJob(deps: {
   }
   const imageBase64 = Buffer.from(bytes).toString("base64");
 
-  const activeCategories = await db
-    .select({ id: categories.id, code: categories.code, name: categories.name })
-    .from(categories)
-    .where(eq(categories.isActive, true))
-    .orderBy(asc(categories.sortOrder));
-
+  const startedAt = Date.now();
   let response;
   try {
     response = await recognizer.recognize({
@@ -131,6 +137,7 @@ export async function recognizeReceiptJob(deps: {
       prompt: buildRecognitionPrompt({
         categories: activeCategories,
         companyTaxId,
+        today,
       }),
       jsonSchema: buildRecognitionJsonSchema(activeCategories.map((c) => c.code)),
     });
@@ -144,6 +151,7 @@ export async function recognizeReceiptJob(deps: {
   const result = normalizeRecognition(response.data, {
     categoryCodes: activeCategories.map((c) => c.code),
     companyTaxId,
+    today,
   });
 
   // 不論成敗都留下模型原始回傳,供日後追溯與調整提示詞
@@ -151,6 +159,7 @@ export async function recognizeReceiptJob(deps: {
     provider: recognizer.id,
     model: response.model,
     usage: response.usage ?? null,
+    durationMs: Date.now() - startedAt,
     response: response.data,
   };
 
@@ -211,7 +220,7 @@ export async function recognizeReceiptJob(deps: {
     throw err;
   }
 
-  return { kind: "done" };
+  return { kind: "done", invoiceDate: v.invoiceDate, currency: v.currency };
 }
 
 /**
@@ -245,6 +254,12 @@ export async function runRecognition(receiptId: string): Promise<JobOutcome> {
     for (let attempt = 0; ; attempt += 1) {
       const outcome = await recognizeReceiptJob(deps);
       if (outcome.kind !== "transient") {
+        // 先把當天的匯率查好存著,之後開明細與匯出頁不用等(查不到也不影響辨識結果)
+        if (outcome.kind === "done") {
+          await getUsdRates([{ date: outcome.invoiceDate, currency: outcome.currency }]).catch(
+            () => undefined,
+          );
+        }
         if (outcome.kind === "failed") console.warn(`[辨識] ${receiptId} 失敗:${outcome.error}`);
         return outcome;
       }

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { formatDateRange, parseDateRange } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
-import { findOverLimitDays } from "@/lib/daily-limit";
+import { checkDailyLimit } from "@/lib/daily-limit";
 import { getDb } from "@/lib/db";
 import { generateExport } from "@/lib/generate-export";
 import { getStores } from "@/lib/storage";
@@ -33,12 +33,14 @@ export async function requestExport(
 
   // 超過當日上限不擋匯出,但匯出是終態 —— 要使用者明講「我知道」才做。
   // 在這裡重算一次,不信任畫面:勾選框可能是在別人加了單據之前載入的
-  const overLimit = await findOverLimitDays(range);
-  if (overLimit.length > 0 && formData.get("ackOverLimit") !== "on") {
+  const { over, uncertain } = await checkDailyLimit(range);
+  if (over.length + uncertain.length > 0 && formData.get("ackOverLimit") !== "on") {
     // 重新整理這一頁:畫面是在超過之前載入的話,上面根本沒有「我知道」可以勾
     revalidatePath("/exports");
     return {
-      error: `${label} 有 ${overLimit.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`,
+      error: over.length > 0
+          ? `${label} 有 ${over.length} 天超過當日上限。請先到每日明細調整,或勾選「我知道」再匯出。`
+          : `${label} 有 ${uncertain.length} 天查不到匯率,無法判斷有沒有超過上限。請稍後再試,或勾選「我知道」再匯出。`,
     };
   }
 

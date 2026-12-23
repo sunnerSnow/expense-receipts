@@ -7,7 +7,8 @@ import {
 } from "./recognition";
 
 const COMPANY = "53212539";
-const OPTIONS = { categoryCodes: ["travel", "meal", "misc"], companyTaxId: COMPANY };
+const TODAY = "2026-12-23";
+const OPTIONS = { categoryCodes: ["travel", "meal", "misc"], companyTaxId: COMPANY, today: TODAY };
 
 /** 一份「模型完美讀出」的三聯式發票回傳,測試時只覆寫要驗的欄位 */
 function raw(overrides: Partial<RawRecognition> = {}): RawRecognition {
@@ -15,6 +16,7 @@ function raw(overrides: Partial<RawRecognition> = {}): RawRecognition {
     docType: "triplicate",
     invoiceNumber: "AB12345678",
     invoiceDate: "2026-03-08",
+    printedYear: "",
     sellerName: "測試文具行",
     sellerNameZh: "",
     sellerTaxId: "12345675",
@@ -90,6 +92,31 @@ describe("normalizeRecognition — 日期", () => {
     expect(ok(raw({ invoiceDate: "2026/03/08" })).invoiceDate).toBe("2026-03-08");
     expect(ok(raw({ invoiceDate: "2026.03.08" })).invoiceDate).toBe("2026-03-08");
     expect(ok(raw({ invoiceDate: "20260308" })).invoiceDate).toBe("2026-03-08");
+  });
+
+  const thai = (invoiceDate: string, printedYear: string) =>
+    ok(raw({ docType: "foreign", currency: "THB", invoiceDate, printedYear }));
+
+  it("泰國佛曆:模型年份換錯了(69 → 2024),以單據上印的年份為準", () => {
+    const v = thai("2024-12-02", "69");
+    expect(v.invoiceDate).toBe("2026-12-02");
+    expect(v.warnings.some((w) => w.includes("核對年份"))).toBe(false);
+  });
+
+  it("模型沒照抄年份、直接回佛曆年時也換得回來", () => {
+    expect(thai("2569-12-02", "").invoiceDate).toBe("2026-12-02");
+    expect(thai("69-12-02", "").invoiceDate).toBe("2026-12-02");
+  });
+
+  it("泰國收據印西元年時不受影響", () => {
+    expect(thai("2026-12-02", "2026").invoiceDate).toBe("2026-12-02");
+    expect(thai("2026-12-02", "26").invoiceDate).toBe("2026-12-02");
+  });
+
+  it("離今天超過一年或在未來的日期,提醒核對年份", () => {
+    for (const d of ["2024-12-02", "2027-03-01"]) {
+      expect(thai(d, "").warnings, d).toContain(`日期 ${d} 離今天很遠,請核對年份`);
+    }
   });
 
   it("不存在的日期與空白視為未讀出,留 null + warning", () => {
@@ -305,7 +332,7 @@ describe("buildRecognitionJsonSchema", () => {
 });
 
 describe("normalizeRecognition — 沒有設定公司統編", () => {
-  const NO_COMPANY = { categoryCodes: OPTIONS.categoryCodes, companyTaxId: null };
+  const NO_COMPANY = { categoryCodes: OPTIONS.categoryCodes, companyTaxId: null, today: TODAY };
 
   function okNoCompany(input: unknown) {
     const r = normalizeRecognition(input, NO_COMPANY);
@@ -336,19 +363,22 @@ describe("buildRecognitionPrompt", () => {
     const p = buildRecognitionPrompt({
       categories: [{ code: "travel", name: "交通費" }],
       companyTaxId: COMPANY,
+      today: TODAY,
     });
     expect(p).toContain(COMPANY);
     expect(p).toContain("travel:交通費");
     expect(p).toContain("民國");
+    expect(p).toContain("佛曆");
+    expect(p).toContain(`今天是 ${TODAY}`);
   });
 
   it("沒有可用分類時明確要求回空字串", () => {
-    const p = buildRecognitionPrompt({ categories: [], companyTaxId: COMPANY });
+    const p = buildRecognitionPrompt({ categories: [], companyTaxId: COMPANY, today: TODAY });
     expect(p).toContain("categoryCode 一律回空字串");
   });
 
   it("沒有公司統編時不在提示詞裡編一個出來", () => {
-    const p = buildRecognitionPrompt({ categories: [], companyTaxId: null });
+    const p = buildRecognitionPrompt({ categories: [], companyTaxId: null, today: TODAY });
     expect(p).not.toContain("本公司統編為");
     expect(p).toContain("買方統編通常印在"); // 仍要求讀出買方統編
   });

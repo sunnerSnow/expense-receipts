@@ -35,7 +35,7 @@ export interface ReceiptForExport {
 
 /** 一列匯出資料(已排序、已編號) */
 export interface ExportRow {
-  /** 三位數流水號,如 "007";對應 zip 內的影像檔名前綴 */
+  /** 流水號,至少三位數,如 "007";對應 zip 內的影像檔名前綴 */
   seq: string;
   invoiceDate: string;
   docTypeLabel: string;
@@ -82,6 +82,9 @@ const DEDUCTIBILITY_LABELS: Record<Deductibility, string> = {
   expense_only: "僅費用憑證",
   review: "統編待確認",
 };
+
+/** zip 裡專門放收據照片的資料夾 */
+export const EXPORT_IMAGE_FOLDER = "收據照片";
 
 /** CSV 欄位標題,順序即 CSV 欄位順序 */
 export const EXPORT_COLUMNS = [
@@ -133,8 +136,10 @@ export function buildExportRows(receipts: readonly ReceiptForExport[]): ExportBu
   });
 
   const totalsCents = new Map<string, number>();
+  // 補零補到夠寬:超過 999 張時若還是三位數,檔案總管依檔名排序會跟清單順序對不起來
+  const seqWidth = Math.max(3, String(sorted.length).length);
   const rows: ExportRow[] = sorted.map((r, index) => {
-    const seq = String(index + 1).padStart(3, "0");
+    const seq = String(index + 1).padStart(seqWidth, "0");
     const currency = (r.currency === "" ? "TWD" : r.currency).toUpperCase();
     totalsCents.set(currency, (totalsCents.get(currency) ?? 0) + amountToCents(r.amount));
 

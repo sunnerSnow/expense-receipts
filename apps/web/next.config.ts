@@ -28,6 +28,14 @@ const nextConfig: NextConfig = {
     "@expense-receipts/intake",
     "@expense-receipts/storage",
   ],
+  experimental: {
+    /**
+     * 看過的頁面 30 秒內切回去直接顯示,不再等伺服器(預設是 0:每次都重抓)。
+     * 有改到資料的 server action 都要呼叫 `revalidatePath`,那會讓這份快取失效 ——
+     * 漏掉的話,使用者剛改完會看到舊的畫面。
+     */
+    staleTimes: { dynamic: 30 },
+  },
   // 影像不經過 server action:瀏覽器直傳儲存空間(ADR-0010),表單只帶 id 與欄位,
   // 所以不需要調高 serverActions.bodySizeLimit
 };

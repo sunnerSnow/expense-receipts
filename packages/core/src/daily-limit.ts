@@ -1,10 +1,11 @@
+import { toUsdCents, type RatesByDate } from "./exchange-rate";
 import { amountToCents, isValidAmount } from "./money";
 
 /**
- * 當日上限:公司對「同一天可以報多少」的規定(例如每天 4,000)。
+ * 當日上限:公司對「同一天可以報多少」的規定(例如每天 150 美金)。
  *
- * **上限跟著單據的幣別走,不換算匯率**:台灣的發票跟台幣的上限比,泰國的收據跟
- * 泰銖的上限比。每個幣別各設一個數字,沒設的幣別就沒有上限。
+ * **上限只有一個數字,以美金計**(ADR-0012):一天裡所有幣別的單據都用**單據當天的
+ * 匯率**換成美金,加起來跟上限比。單據本身的金額仍是原幣,換算只用在這個比較上。
  *
  * 這是**提醒**,不是鎖:超過時把那一天標出來,由使用者勾選哪幾張不列入報帳,
  * 最後要不要照樣匯出仍由使用者決定。所以這裡只算數字,不擋任何動作。
@@ -19,27 +20,21 @@ export interface ReceiptForDailyLimit {
   excludedFromReport: boolean;
 }
 
-/** 各幣別的當日上限:幣別代碼(大寫)→ 上限(分)。沒列出的幣別 = 沒有上限 */
-export type DailyLimits = Readonly<Record<string, number>>;
-
 /** 某個幣別的合計(分) */
 export interface CurrencyTotal {
   currency: string;
   cents: number;
 }
 
-/** 一天裡某個幣別的花費,以及跟那個幣別的上限比的結果 */
+/** 一天裡某個幣別的花費(原幣),以及換成美金是多少 */
 export interface CurrencySpend {
   currency: string;
-  /** 列入報帳的合計 —— 拿來跟上限比的就是這個數字 */
+  /** 列入報帳的合計(原幣) */
   totalCents: number;
   /** 已勾選「不列入報帳」的合計(讓人看得到自己剔掉了多少) */
   excludedCents: number;
-  /** 這個幣別的當日上限;沒設是 null */
-  limitCents: number | null;
-  /** 超過上限多少;沒超過或沒設上限時為 0 */
-  overCents: number;
-  isOver: boolean;
+  /** 列入報帳的合計換成美金;查不到當天匯率時是 null */
+  usdCents: number | null;
 }
 
 export interface DailySpend {
@@ -48,8 +43,17 @@ export interface DailySpend {
   count: number;
   /** 這一天出現的每個幣別各一筆:台幣在前,其餘依代碼排序 */
   currencies: CurrencySpend[];
-  /** 有任何一個幣別超過它的上限 */
+  /** 列入報帳的美金合計 —— 拿來跟上限比的就是這個數字(查不到匯率的幣別沒算進來) */
+  usdCents: number;
+  /** 有列入報帳的金額、但查不到當天匯率的幣別 */
+  missingRates: string[];
+  /** 當日上限(美金分);沒設是 null */
+  limitCents: number | null;
+  /** 超過上限多少;沒超過或沒設上限時為 0 */
+  overCents: number;
   isOver: boolean;
+  /** 有設上限、算得到的部分還沒超過,但有幣別查不到匯率 —— 不能說它沒超過 */
+  isUncertain: boolean;
 }
 
 const BASE_CURRENCY = "TWD";
@@ -77,18 +81,21 @@ function byCurrency(a: string, b: string): number {
 }
 
 /**
- * 把單據依日期、幣別分組,算出每天每個幣別列入報帳的合計,並各自與該幣別的上限比較。
+ * 把單據依日期分組,算出每天列入報帳的合計(各幣別原幣 + 美金總計),並跟上限比較。
  *
  * - 「不列入報帳」的單據不算進合計(這正是用來把當日金額壓回上限內的手段)
- * - 不同幣別分開算、不換算:340 泰銖不是 340 台幣,匯率是會計的決定
+ * - 先把同一天同幣別的原幣加總再換算,不逐張換算 —— 逐張四捨五入會累積誤差
  * - 剛好等於上限不算超過
- * - 沒設上限的幣別照樣回傳合計,但不會算超過
+ * - 查不到匯率的幣別不猜、也不當成 0 混過去:列在 `missingRates`
  *
  * 純函式,金額以「分」運算。結果依日期由新到舊排序。
+ *
+ * @param limitCents 當日上限(美金分);null = 沒設
  */
 export function summarizeDailySpend(
   receipts: readonly ReceiptForDailyLimit[],
-  limits: DailyLimits,
+  limitCents: number | null,
+  rates: RatesByDate,
 ): DailySpend[] {
   const days = new Map<string, { count: number; byCurrency: Map<string, CurrencySpend> }>();
 
@@ -104,14 +111,7 @@ export function summarizeDailySpend(
     const currency = normalizeCurrency(r.currency);
     let spend = day.byCurrency.get(currency);
     if (!spend) {
-      spend = {
-        currency,
-        totalCents: 0,
-        excludedCents: 0,
-        limitCents: limits[currency] ?? null,
-        overCents: 0,
-        isOver: false,
-      };
+      spend = { currency, totalCents: 0, excludedCents: 0, usdCents: null };
       day.byCurrency.set(currency, spend);
     }
 
@@ -126,12 +126,26 @@ export function summarizeDailySpend(
       const currencies = [...day.byCurrency.values()].sort((a, b) =>
         byCurrency(a.currency, b.currency),
       );
+      let usdCents = 0;
+      const missingRates: string[] = [];
       for (const c of currencies) {
-        if (c.limitCents === null) continue;
-        c.overCents = Math.max(0, c.totalCents - c.limitCents);
-        c.isOver = c.overCents > 0;
+        c.usdCents = toUsdCents(c.totalCents, c.currency, rates[date] ?? {});
+        if (c.usdCents !== null) usdCents += c.usdCents;
+        else if (c.totalCents > 0) missingRates.push(c.currency);
       }
-      return { date, count: day.count, currencies, isOver: currencies.some((c) => c.isOver) };
+      const overCents = limitCents === null ? 0 : Math.max(0, usdCents - limitCents);
+      const isOver = overCents > 0;
+      return {
+        date,
+        count: day.count,
+        currencies,
+        usdCents,
+        missingRates,
+        limitCents,
+        overCents,
+        isOver,
+        isUncertain: limitCents !== null && !isOver && missingRates.length > 0,
+      };
     });
 }
 
@@ -155,16 +169,6 @@ export function totalsByCurrency(days: readonly DailySpend[]): CurrencyTotal[] {
   return result.length > 0 ? result : [{ currency: BASE_CURRENCY, cents: 0 }];
 }
 
-/**
- * 設定上限的畫面要列出哪些幣別:台幣、已經設了上限的、單據上出現過的。
- * 這樣去了新的國家,拍過一張收據之後那個幣別就會自己出現,不用手打代碼。
- * 不像幣別代碼的(辨識讀錯的字)不列。
- */
-export function limitCurrencies(limits: DailyLimits, seen: readonly string[]): string[] {
-  const all = new Set<string>([BASE_CURRENCY, ...Object.keys(limits), ...seen.map(normalizeCurrency)]);
-  return [...all].filter(isCurrencyCode).sort(byCurrency);
-}
-
 export type DailyLimitInput =
   | { ok: true; cents: number | null }
   | { ok: false; error: string };
@@ -177,7 +181,7 @@ export type DailyLimitInput =
 export function parseDailyLimit(input: string): DailyLimitInput {
   const s = input.trim().replace(/,/g, "");
   if (s === "") return { ok: true, cents: null };
-  if (!isValidAmount(s)) return { ok: false, error: "上限請填數字,例如 4000" };
+  if (!isValidAmount(s)) return { ok: false, error: "上限請填數字,例如 150" };
   const cents = amountToCents(s);
   if (cents <= 0) return { ok: false, error: "上限要大於 0;不想設上限請留空" };
   if (cents > DAILY_LIMIT_MAX_CENTS) return { ok: false, error: "上限最多 1,000,000" };

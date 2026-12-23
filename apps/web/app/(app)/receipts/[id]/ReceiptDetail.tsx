@@ -113,7 +113,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
   const polling = recognizing && !receipt.recognitionStale;
   useEffect(() => {
     if (!polling) return;
-    const timer = setInterval(() => router.refresh(), 3000);
+    const timer = setInterval(() => router.refresh(), 2000);
     return () => clearInterval(timer);
   }, [polling, router]);
 

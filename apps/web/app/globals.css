@@ -1259,6 +1259,36 @@ a.item:hover {
   }
 }
 
+/* 載入中的骨架(app/(app)/loading.tsx) */
+.skeleton {
+  display: block;
+  border-radius: var(--radius-card);
+  background: var(--line);
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.skeleton-title {
+  width: 40%;
+  height: 2rem;
+}
+
+.skeleton-card {
+  height: 9rem;
+}
+
+.skeleton-row {
+  height: 4.25rem;
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1439,6 +1469,14 @@ main > .chip {
 .day-check:has(input:disabled) {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* 原幣金額底下的美金換算 */
+.item-usd {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ink-2);
 }
 
 .day-row-main {

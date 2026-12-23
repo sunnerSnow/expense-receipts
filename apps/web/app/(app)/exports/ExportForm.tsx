@@ -13,6 +13,7 @@ export function ExportForm({
   label,
   count,
   overLimitDays,
+  uncertainDays,
 }: {
   /** 要匯出的區間(兩端都包含) */
   from: string;
@@ -22,6 +23,8 @@ export function ExportForm({
   count: number;
   /** 這個區間超過當日上限的天數;大於 0 時要先勾「我知道」才能匯出 */
   overLimitDays: number;
+  /** 查不到匯率、無法判斷有沒有超過的天數;同樣要先勾 */
+  uncertainDays: number;
 }) {
   const [state, action, pending] = useActionState(requestExport, {} as ExportActionState);
 
@@ -44,10 +47,19 @@ export function ExportForm({
         上限只是提醒:超過也可以匯出,但匯出是終態,所以要使用者明講「我知道」。
         伺服器端會再檢查一次這個勾選(見 actions.ts)。
       */}
-      {count > 0 && overLimitDays > 0 ? (
+      {count > 0 && overLimitDays + uncertainDays > 0 ? (
         <label className="ack">
           <input type="checkbox" name="ackOverLimit" required />
-          <span>我知道有 {overLimitDays} 天超過當日上限,仍要照這樣匯出。</span>
+          <span>
+            我知道
+            {[
+              overLimitDays > 0 ? `有 ${overLimitDays} 天超過當日上限` : null,
+              uncertainDays > 0 ? `有 ${uncertainDays} 天查不到匯率、無法判斷` : null,
+            ]
+              .filter(Boolean)
+              .join(",")}
+            ,仍要照這樣匯出。
+          </span>
         </label>
       ) : null}
       {state.error ? <p className="error-text">{state.error}</p> : null}

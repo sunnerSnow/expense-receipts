@@ -2,7 +2,7 @@ import Link from "next/link";
 import { formatCurrencyCents, type DailySpend } from "@expense-receipts/core";
 
 /**
- * 超過當日上限的日子,一個超過的幣別一顆標籤(「09/06 超出 THB 210」),
+ * 超過當日上限的日子,一天一顆標籤(「09/06 超出 USD 12.50」),
  * 點下去到每日明細的那一天。單據列表、每日明細、匯出頁共用。
  */
 export function OverLimitChips({
@@ -15,19 +15,11 @@ export function OverLimitChips({
 }) {
   return (
     <span className="row small">
-      {days.flatMap((d) =>
-        d.currencies
-          .filter((c) => c.isOver)
-          .map((c) => (
-            <Link
-              key={`${d.date}-${c.currency}`}
-              href={hrefFor(d.date)}
-              className="chip chip-danger tnum"
-            >
-              {d.date.slice(5).replace("-", "/")} 超出 {formatCurrencyCents(c.overCents, c.currency)}
-            </Link>
-          )),
-      )}
+      {days.map((d) => (
+        <Link key={d.date} href={hrefFor(d.date)} className="chip chip-danger tnum">
+          {d.date.slice(5).replace("-", "/")} 超出 {formatCurrencyCents(d.overCents, "USD")}
+        </Link>
+      ))}
     </span>
   );
 }

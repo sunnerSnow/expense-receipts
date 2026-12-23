@@ -71,6 +71,13 @@
       "when": 1797558800473,
       "tag": "0009_past_the_call",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797988753463,
+      "tag": "0010_exchange_rates",
+      "breakpoints": true
     }
   ]
 }

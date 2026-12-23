@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -15,7 +16,8 @@ export type CurrentUser = {
   role: "admin" | "member";
 };
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+/** 包 `cache`:外框和頁面都會問「現在是誰」,同一個請求裡只查一次資料庫 */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
@@ -30,7 +32,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     .limit(1);
 
   return rows[0] ?? null;
-}
+});
 
 /** 未登入則導向 /login;回傳當前使用者 */
 export async function requireUser(): Promise<CurrentUser> {

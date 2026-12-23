@@ -35,6 +35,7 @@ export {
   exportRangeFileName,
   toCsv,
   EXPORT_COLUMNS,
+  EXPORT_IMAGE_FOLDER,
   type ExportBundle,
   type ExportRow,
   type ReceiptForExport,
@@ -82,7 +83,6 @@ export {
 } from "./stats";
 export {
   isCurrencyCode,
-  limitCurrencies,
   normalizeCurrency,
   parseDailyLimit,
   summarizeDailySpend,
@@ -91,7 +91,6 @@ export {
   type CurrencySpend,
   type CurrencyTotal,
   type DailyLimitInput,
-  type DailyLimits,
   type DailySpend,
   type ReceiptForDailyLimit,
 } from "./daily-limit";
@@ -119,3 +118,15 @@ export {
   type DocTypeGroup,
   type ReceiptLineItem,
 } from "./receipt";
+export {
+  LIMIT_CURRENCY,
+  RATE_LOOKBACK_DAYS,
+  pickRate,
+  shiftDate,
+  shouldRecheckRate,
+  toUsdCents,
+  type DayRates,
+  type RateQuote,
+  type RatesByDate,
+} from "./exchange-rate";
+export { resolvePrintedYear } from "./local-calendar";

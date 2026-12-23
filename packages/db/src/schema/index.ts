@@ -8,6 +8,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -193,8 +194,10 @@ export const appSettings = pgTable(
 );
 
 /**
- * 當日上限,每個幣別一列:上限跟著單據的幣別走,不換算匯率(台灣的發票跟台幣的
- * 上限比,泰國的收據跟泰銖的上限比)。沒有那個幣別的列 = 那個幣別沒有上限。
+ * 當日上限。**只有 `USD` 那一列有作用**(ADR-0012):上限以美金計,當天所有幣別的單據
+ * 用當天匯率換成美金後加起來比。沒有那一列 = 沒設上限。
+ *
+ * 表的形狀是「每個幣別一列」時期留下來的;其他幣別的舊列不再讀取,留著不刪。
  *
  * 這是「公司的規定」而不是個人偏好,所以不掛在 users 上;只有管理者能改。
  * 只是提醒,不擋任何動作(規則在 core 的 `summarizeDailySpend`)。
@@ -211,5 +214,30 @@ export const dailyLimits = pgTable(
   (t) => [
     check("daily_limits_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("daily_limits_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/**
+ * 查過的歷史匯率(ADR-0012)。一天一個幣別一列,查一次之後就從這裡讀,
+ * 開頁面不必等外部服務。
+ *
+ * 可以隨時清空:少了的下次用到時會再查。
+ */
+export const exchangeRates = pgTable(
+  "exchange_rates",
+  {
+    /** 單據日期 */
+    date: date("date").notNull(),
+    /** 幣別代碼(不含 USD) */
+    currency: text("currency").notNull(),
+    /** 1 美金 = 多少這個幣別 */
+    perUsd: numeric("per_usd", { precision: 20, scale: 8 }).notNull(),
+    /** 這個匯率實際是哪一天公布的;假日或當天還沒公布時會早於 `date` */
+    rateDate: date("rate_date").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.date, t.currency] }),
+    check("exchange_rates_per_usd_positive", sql`${t.perUsd} > 0`),
   ],
 );

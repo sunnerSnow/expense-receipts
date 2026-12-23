@@ -4,13 +4,12 @@ import { categories, receipts } from "@expense-receipts/db";
 import {
   formatCurrencyCents,
   formatDateRange,
-  limitCurrencies,
   summarizeDailySpend,
   totalsByCurrency,
   type DateRange,
 } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
-import { getDailyLimits } from "@/lib/daily-limit";
+import { getDailyLimit } from "@/lib/daily-limit";
 import {
   currentMonthRange,
   rangeQuery,
@@ -18,6 +17,7 @@ import {
   todayInTaipei,
 } from "@/lib/date-range";
 import { getDb } from "@/lib/db";
+import { getUsdRates } from "@/lib/exchange-rates";
 import { STATUS_CHIP, STATUS_LABELS, sellerTitle } from "@/lib/labels";
 import { Mascot } from "../../../_components/Mascot";
 import { OverLimitChips } from "../../../_components/OverLimitChips";
@@ -46,34 +46,38 @@ export default async function DailyPage({
   const label = formatDateRange(range);
   const today = todayInTaipei();
 
-  const [limits, seenCurrencies, rows] = await Promise.all([
-    getDailyLimits(),
-    // 單據上出現過的幣別:設定上限時要列出來(不限這段期間,下一趟的上限可以先設好)
-    getDb().selectDistinct({ currency: receipts.currency }).from(receipts),
+  const [limitCents, rows] = await Promise.all([
+    getDailyLimit(),
+    // 只拿畫面要用的欄位:整列會連辨識原始資料(raw_data)一起搬出來
     getDb()
-      .select()
+      .select({
+        id: receipts.id,
+        invoiceDate: receipts.invoiceDate,
+        sellerName: receipts.sellerName,
+        sellerNameZh: receipts.sellerNameZh,
+        sellerTaxId: receipts.sellerTaxId,
+        amount: receipts.amount,
+        currency: receipts.currency,
+        status: receipts.status,
+        excludedFromReport: receipts.excludedFromReport,
+        categoryName: categories.name,
+      })
       .from(receipts)
       .leftJoin(categories, eq(receipts.categoryId, categories.id))
       .where(and(gte(receipts.invoiceDate, range.start), lte(receipts.invoiceDate, range.end)))
       .orderBy(desc(receipts.invoiceDate), asc(receipts.createdAt)),
   ]);
+  const rates = await getUsdRates(rows.map((r) => ({ date: r.invoiceDate, currency: r.currency })));
 
-  const days = summarizeDailySpend(
-    rows.map((r) => r.receipts),
-    limits,
-  );
-  const limitRows = limitCurrencies(
-    limits,
-    seenCurrencies.map((c) => c.currency),
-  ).map((currency) => ({ currency, cents: limits[currency] ?? null }));
-  const setLimits = limitRows.filter((l) => l.cents !== null);
+  const days = summarizeDailySpend(rows, limitCents, rates);
   const overDays = days.filter((d) => d.isOver);
   const rangeTotals = totalsByCurrency(days);
+  const rangeUsdCents = days.reduce((sum, d) => sum + d.usdCents, 0);
+  const rangeMissing = [...new Set(days.flatMap((d) => d.missingRates))];
   const rangeCount = days.reduce((sum, d) => sum + d.count, 0);
 
   const rowsByDate = new Map<string, DayRow[]>();
-  for (const r of rows) {
-    const rec = r.receipts;
+  for (const rec of rows) {
     if (!rec.invoiceDate) continue;
     const list = rowsByDate.get(rec.invoiceDate) ?? [];
     list.push({
@@ -85,7 +89,7 @@ export default async function DailyPage({
       locked: rec.status === "exported",
       statusLabel: STATUS_LABELS[rec.status],
       statusChip: STATUS_CHIP[rec.status],
-      category: r.categories?.name ?? "未分類",
+      category: rec.categoryName ?? "未分類",
     });
     rowsByDate.set(rec.invoiceDate, list);
   }
@@ -126,9 +130,18 @@ export default async function DailyPage({
               <span className="stat-value">{formatCurrencyCents(t.cents, t.currency)}</span>
             </div>
           ))}
+          <div className="stat">
+            <span className="stat-label">折合美金</span>
+            <span className="stat-value">{formatCurrencyCents(rangeUsdCents, "USD")}</span>
+          </div>
         </div>
+        {rangeMissing.length > 0 ? (
+          <p className="small muted">
+            有幾天查不到 {rangeMissing.join("、")} 的匯率,折合美金沒有算進那些單據。
+          </p>
+        ) : null}
         <p className="small muted">
-          合計只算列入報帳的單據,各幣別分開算、不換算。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
+          合計只算列入報帳的單據;美金是用每張單據當天的匯率換算的。已確認的單據在下面一樣可以勾「不列入」,已匯出的才不能改。
         </p>
         <Link href={`/exports?${rangeQuery(range)}`} className="btn btn-sm">
           匯出這段期間
@@ -137,29 +150,20 @@ export default async function DailyPage({
 
       <section className="card">
         <div className="stats">
-          {setLimits.length === 0 ? (
-            <div className="stat">
-              <span className="stat-label">當日上限</span>
-              <span className="stat-value">未設定</span>
-            </div>
-          ) : (
-            setLimits.map((l) => (
-              <div className="stat" key={l.currency}>
-                <span className="stat-label">
-                  當日上限({l.currency === "TWD" ? "台幣" : l.currency})
-                </span>
-                <span className="stat-value">{formatCurrencyCents(l.cents ?? 0, l.currency)}</span>
-              </div>
-            ))
-          )}
-          {setLimits.length > 0 ? (
+          <div className="stat">
+            <span className="stat-label">當日上限(美金)</span>
+            <span className="stat-value">
+              {limitCents === null ? "未設定" : formatCurrencyCents(limitCents, "USD")}
+            </span>
+          </div>
+          {limitCents !== null ? (
             <div className="stat">
               <span className="stat-label">超過的天數</span>
               <span className="stat-value">{overDays.length}</span>
             </div>
           ) : null}
         </div>
-        {setLimits.length === 0 ? (
+        {limitCents === null ? (
           <p className="small muted">
             {user.role === "admin"
               ? "還沒設定上限。設定之後,超過的日子會在這裡和匯出頁提醒你。"
@@ -167,19 +171,14 @@ export default async function DailyPage({
           </p>
         ) : (
           <p className="small muted">
-            上限跟著單據的幣別走,不換算匯率:每個幣別只跟自己的上限比,沒設上限的幣別不會提醒。上限是提醒,不會擋住匯出
+            同一天所有幣別用當天匯率換成美金,加起來跟上限比。匯率是各國央行公布的參考匯率,跟信用卡實際入帳的會有一點差。上限是提醒,不會擋住匯出
             —— 超過時要不要剔掉由你決定。
           </p>
         )}
         {user.role === "admin" ? (
           <details>
-            <summary className="small">{setLimits.length === 0 ? "設定上限" : "修改上限"}</summary>
-            <LimitForm
-              rows={limitRows.map((l) => ({
-                currency: l.currency,
-                value: l.cents === null ? "" : String(l.cents / 100),
-              }))}
-            />
+            <summary className="small">{limitCents === null ? "設定上限" : "修改上限"}</summary>
+            <LimitForm value={limitCents === null ? "" : String(limitCents / 100)} />
           </details>
         ) : null}
       </section>
@@ -200,9 +199,12 @@ export default async function DailyPage({
         days.map((d) => {
           const dayRows = rowsByDate.get(d.date) ?? [];
           return (
-            <DayCard key={d.date} date={d.date}
+            <DayCard
+              key={d.date}
+              date={d.date}
               rows={dayRows}
-              limits={limits}
+              limitCents={limitCents}
+              rates={rates[d.date] ?? {}}
             />
           );
         })

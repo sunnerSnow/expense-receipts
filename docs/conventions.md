@@ -29,6 +29,17 @@ ADR 記歷史,這裡記「現在怎麼寫」。慣例成形時更新。
   開放「重新辨識」。判斷只走 core 的 `isRecognitionStale`;進入 `queued` 時一定要更新
   `updated_at`,逾時判定靠它
 
+- **單據上的年份由 core 換算,不靠模型**:模型只照抄印的年份(`printedYear`),
+  `resolvePrintedYear` 依幣別判斷佛曆/民國/日本年號。要支援新的紀年加在那裡
+
+## 1c. 頁面速度
+
+- 執行區域釘在新加坡(`apps/web/vercel.json` 的 `sin1`),跟 Neon 同一區。資料庫搬家時要一起改
+- 互不相關的查詢用 `Promise.all` 一起送;列表頁只選要用的欄位,不要整列撈(`raw_data` 很大)
+- 看過的頁面在瀏覽器留 30 秒(`staleTimes`)。**改資料的 server action 一定要
+  `revalidatePath`**,漏掉會看到舊畫面
+- 站內的 GET 表單用 `next/form`,原生 `<form>` 會重新載入整個網站
+
 ## 2. 環境變數
 
 - 禁止裸 `process.env.X`;一律經 `@expense-receipts/config` 的 `parseEnv`
@@ -87,6 +98,9 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
   (引數會留在 shell 歷史)
 - **權限檢查每個 server action 都要自己做一次**(`requireAdmin()`),不能只靠頁面擋
   —— server action 是可以被直接呼叫的端點,「畫面上沒有按鈕」不等於「不能被觸發」
+- **會讀資料的頁面也要自己呼叫 `requireUser()`**,不能只靠 `(app)/layout.tsx`:用戶端導覽的
+  請求可以略過外框,只回頁面本身 —— 沒登入也讀得到(2026-12-23 實測過)。
+  `getCurrentUser` 有 `cache`,多呼叫不會多查資料庫
 - 產生的密碼只在該次回應顯示一次,不存明碼、不寫 log
 
 ## 5. 單據影像

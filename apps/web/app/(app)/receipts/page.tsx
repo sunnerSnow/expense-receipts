@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { Mascot } from "../../_components/Mascot";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
@@ -9,8 +10,9 @@ import {
   RECEIPT_STATUSES,
   type ReceiptStatus,
 } from "@expense-receipts/core";
+import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { findOverLimitDays, monthBounds } from "@/lib/daily-limit";
+import { checkDailyLimit, monthBounds } from "@/lib/daily-limit";
 import { OverLimitChips } from "../../_components/OverLimitChips";
 import { monthToDateRange } from "@expense-receipts/core";
 import {
@@ -35,6 +37,8 @@ export default async function ReceiptsPage({
 }: {
   searchParams: Promise<{ month?: string; status?: string }>;
 }) {
+  // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
+  await requireUser();
   const sp = await searchParams;
   const status = isStatus(sp.status) ? sp.status : undefined;
   const db = getDb();
@@ -46,7 +50,7 @@ export default async function ReceiptsPage({
    * 所以預設顯示當月常常是空的 —— 使用者會以為資料不見了。有了這份清單就能
    * 一是挑出合理的預設月份,二是在畫面上直接給快速切換的連結。
    */
-  const monthsWithData = await db
+  const monthsQuery = db
     .select({
       month: sql<string>`to_char(${receipts.invoiceDate}, 'YYYY-MM')`,
       count: sql<number>`count(*)::int`,
@@ -56,51 +60,13 @@ export default async function ReceiptsPage({
     .groupBy(sql`to_char(${receipts.invoiceDate}, 'YYYY-MM')`)
     .orderBy(desc(sql`to_char(${receipts.invoiceDate}, 'YYYY-MM')`));
 
-  const requested = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : null;
-  // 沒指定月份時:當月有資料就用當月,否則退到最近一個有資料的月份
-  const defaultMonth = monthsWithData.some((m) => m.month === currentMonth())
-    ? currentMonth()
-    : (monthsWithData[0]?.month ?? currentMonth());
-  const month = requested ?? defaultMonth;
-  const autoSwitched = requested === null && month !== currentMonth();
-  const { start, next } = monthBounds(month);
-  const overLimit = await findOverLimitDays(
-    monthToDateRange(month) ?? { start, end: start },
-  );
-
-  const conds = [gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)];
-  if (status) conds.push(eq(receipts.status, status));
-
-  const rows = await db
-    .select()
-    .from(receipts)
-    .leftJoin(categories, eq(receipts.categoryId, categories.id))
-    .where(and(...conds))
-    .orderBy(desc(receipts.invoiceDate));
-
-  // 不列入報帳的單據照樣列在下面(找得到、改得回來),但不算進統計
-  const excludedCount = rows.filter((r) => r.receipts.excludedFromReport).length;
-  const summary = summarizeReceipts(
-    rows
-      .filter((r) => !r.receipts.excludedFromReport)
-      .map((r) => ({
-        categoryId: r.receipts.categoryId,
-        amount: r.receipts.amount,
-        currency: r.receipts.currency,
-        deductibility: r.receipts.deductibility,
-      })),
-  );
-
-  const catNames = new Map<string, string>();
-  for (const r of rows) if (r.categories) catNames.set(r.categories.id, r.categories.name);
-
   /**
    * 「待處理」不受月份篩選限制。
    *
    * 原因:AI 辨識中的單據還沒有日期(invoice_date 是 NULL),沒讀出日期的也一樣 ——
-   * 這些單據落在所有月份區間之外,只靠上面那張表會整批消失不見。
+   * 這些單據落在所有月份區間之外,只靠下面那張表會整批消失不見。
    */
-  const attention = await db
+  const attentionQuery = db
     .select({
       id: receipts.id,
       recognitionStatus: receipts.recognitionStatus,
@@ -117,6 +83,52 @@ export default async function ReceiptsPage({
       ),
     )
     .orderBy(desc(receipts.createdAt));
+
+  // 互不相關的查詢一起送,不要一個等一個:每多等一趟,切換頁面就多慢一趟
+  const [monthsWithData, attention] = await Promise.all([monthsQuery, attentionQuery]);
+
+  const requested = sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : null;
+  // 沒指定月份時:當月有資料就用當月,否則退到最近一個有資料的月份
+  const defaultMonth = monthsWithData.some((m) => m.month === currentMonth())
+    ? currentMonth()
+    : (monthsWithData[0]?.month ?? currentMonth());
+  const month = requested ?? defaultMonth;
+  const autoSwitched = requested === null && month !== currentMonth();
+  const { start, next } = monthBounds(month);
+
+  const conds = [gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)];
+  if (status) conds.push(eq(receipts.status, status));
+
+  const [{ over: overLimit }, rows] = await Promise.all([
+    checkDailyLimit(monthToDateRange(month) ?? { start, end: start }),
+    // 只拿畫面要用的欄位:整列會連辨識原始資料(raw_data)一起搬出來
+    db
+      .select({
+        id: receipts.id,
+        invoiceDate: receipts.invoiceDate,
+        sellerName: receipts.sellerName,
+        sellerNameZh: receipts.sellerNameZh,
+        sellerTaxId: receipts.sellerTaxId,
+        amount: receipts.amount,
+        currency: receipts.currency,
+        status: receipts.status,
+        deductibility: receipts.deductibility,
+        excludedFromReport: receipts.excludedFromReport,
+        categoryId: receipts.categoryId,
+        categoryName: categories.name,
+      })
+      .from(receipts)
+      .leftJoin(categories, eq(receipts.categoryId, categories.id))
+      .where(and(...conds))
+      .orderBy(desc(receipts.invoiceDate)),
+  ]);
+
+  // 不列入報帳的單據照樣列在下面(找得到、改得回來),但不算進統計
+  const excludedCount = rows.filter((r) => r.excludedFromReport).length;
+  const summary = summarizeReceipts(rows.filter((r) => !r.excludedFromReport));
+
+  const catNames = new Map<string, string>();
+  for (const r of rows) if (r.categoryId && r.categoryName) catNames.set(r.categoryId, r.categoryName);
 
   return (
     <>
@@ -263,7 +275,7 @@ export default async function ReceiptsPage({
         <summary className="small">
           進階篩選{status ? `:${STATUS_LABELS[status]}` : ""}
         </summary>
-        <form method="get" className="stack stack-inset">
+        <Form action="/receipts" className="stack stack-inset">
           <div className="grid-2">
             <div className="field">
               <label htmlFor="f-month">月份</label>
@@ -284,7 +296,7 @@ export default async function ReceiptsPage({
           <button type="submit" className="btn btn-sm">
             套用
           </button>
-        </form>
+        </Form>
       </details>
 
       {rows.length === 0 ? (
@@ -297,8 +309,7 @@ export default async function ReceiptsPage({
         </div>
       ) : (
         <div className="list">
-          {rows.map((r) => {
-            const rec = r.receipts;
+          {rows.map((rec) => {
             return (
               <Link key={rec.id} href={`/receipts/${rec.id}`} className="item">
                 <span className="item-title">{sellerTitle(rec, "(未填賣方)")}</span>
@@ -309,7 +320,7 @@ export default async function ReceiptsPage({
                   {rec.excludedFromReport ? (
                     <span className="chip chip-locked">不列入報帳</span>
                   ) : null}
-                  <span className="chip">{r.categories?.name ?? "未分類"}</span>
+                  <span className="chip">{rec.categoryName ?? "未分類"}</span>
                   {rec.deductibility ? (
                     <span className={DEDUCTIBILITY_CHIP[rec.deductibility]}>
                       {DEDUCTIBILITY_LABELS[rec.deductibility]}

@@ -20,7 +20,12 @@ export interface RecognizeResponse {
   data: unknown;
   /** 用了哪個模型(寫進 rawData 供追溯) */
   model: string;
-  usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    thinkingTokens?: number;
+    totalTokens?: number;
+  };
 }
 
 export interface ReceiptRecognizer {

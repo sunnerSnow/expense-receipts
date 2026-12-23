@@ -22,10 +22,11 @@ ADR 把「為什麼這樣做」變成可追溯的制度。程式碼會告訴你�
 | [0002](0002-two-tier-recognition.md) | 兩層辨識:QR 優先,AI 補位,AI 結果必經人工確認 | Accepted(供應商部分由 0004 取代) |
 | [0003](0003-reuse-booking-crm-stack.md) | 沿用 booking-crm 技術棧與工程制度 | Accepted |
 | [0004](0004-gemini-recognition-adapter.md) | AI 辨識改用 Google Gemini,辨識層抽成可抽換 adapter | Accepted |
-| [0005](0005-export-no-currency-conversion.md) | 月結匯出用 CSV,外幣只列原幣不換算台幣 | Accepted |
+| [0005](0005-export-no-currency-conversion.md) | 月結匯出用 CSV,外幣只列原幣不換算台幣 | Accepted(當日上限的換算見 0012) |
 | [0006](0006-password-auth.md) | 登入改為 email + 密碼(scrypt),取代只驗 email | Accepted |
 | [0007](0007-storage-relative-paths.md) | 檔案位置存相對鍵值,絕對路徑在讀取時正規化 | Accepted |
 | [0008](0008-offline-capture-queue.md) | 離線拍收據:IndexedDB 佇列 + 開啟即補送,不用 Background Sync | Accepted(補送目的地由 0010 取代) |
 | [0009](0009-cloud-relay-capture.md) | 離線拍收據改送雲端中繼站:Cloudflare Worker + KV 暫存,本機開機時拉回 | Superseded by 0010 |
 | [0010](0010-cloud-hosting-vercel-neon-r2.md) | 整套搬上雲端(Vercel + Neon + Cloudflare R2),本機不用開 | Accepted |
 | [0011](0011-export-by-date-range.md) | 匯出改成自訂日期區間,不再以月份為單位 | Accepted |
+| [0012](0012-usd-daily-limit-fx.md) | 當日上限以美金計,用單據當天的匯率換算 | Accepted |

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { categories } from "@expense-receipts/db";
+import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { UploadForm } from "./UploadForm";
 
@@ -12,6 +13,8 @@ export default async function NewReceiptPage({
 }: {
   searchParams: Promise<{ confirmed?: string }>;
 }) {
+  // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
+  await requireUser();
   const sp = await searchParams;
   const cats = await getDb()
     .select({ id: categories.id, name: categories.name })

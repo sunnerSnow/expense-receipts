@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig } from "@google/genai";
 import {
   TransientRecognitionError,
   type ReceiptRecognizer,
@@ -41,12 +41,22 @@ function isTransient(err: unknown): boolean {
 /**
  * 單次呼叫的逾時。
  *
- * 免費額度的回應時間起伏很大:同一張單據量過 2–8 秒,也量過 40–60 秒(與模型
- * 有沒有「思考」無關,關掉也一樣慢)。逾時設太短,慢的時段會每一張都辨識失敗 ——
+ * 免費額度的回應時間起伏很大:同一張單據量過 2–8 秒,也量過 40–60 秒。逾時設太短,慢的時段會每一張都辨識失敗 ——
  * 第一版設 15 秒就踩到了。這個值要跟重試次數、`maxDuration` 一起算,
  * 見 lib/recognize-receipt.ts 的 `RETRY_DELAYS_MS`。
  */
 const REQUEST_TIMEOUT_MS = 90_000;
+
+/**
+ * 模型的思考程度壓到低。
+ *
+ * 正式環境 25 張單據的用量:輸出欄位平均兩百多個 token,預設的「思考」卻用掉
+ * 1,000 到 3,900 個 —— 等待時間大多花在這裡。照抄單據不需要推理,唯一要推理的
+ * 年份換算已經移到 core(`resolvePrintedYear`)。
+ */
+const THINKING: Pick<GenerateContentConfig, "thinkingConfig"> = {
+  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+};
 
 /**
  * Google Gemini 辨識實作(@google/genai,Google AI Studio 金鑰)。
@@ -74,22 +84,30 @@ export function createGeminiRecognizer(options: {
       let usage: RecognizeResponse["usage"];
 
       try {
-        const response = await ai.models.generateContent({
-          model: options.model,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { inlineData: { mimeType: request.mimeType, data: request.imageBase64 } },
-                { text: request.prompt },
-              ],
+        const generate = (extra: GenerateContentConfig) =>
+          ai.models.generateContent({
+            model: options.model,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { inlineData: { mimeType: request.mimeType, data: request.imageBase64 } },
+                  { text: request.prompt },
+                ],
+              },
+            ],
+            config: {
+              responseMimeType: "application/json",
+              responseJsonSchema: request.jsonSchema,
+              temperature: 0,
+              ...extra,
             },
-          ],
-          config: {
-            responseMimeType: "application/json",
-            responseJsonSchema: request.jsonSchema,
-            temperature: 0,
-          },
+          });
+        // GEMINI_MODEL 可以換,不是每個模型都收這個設定;不收時會回 400,改用模型預設再試
+        const response = await generate(THINKING).catch((err: unknown) => {
+          if ((err as { status?: number })?.status !== 400) throw err;
+          console.warn(`[辨識] ${options.model} 回 400,改用預設的思考程度重試`);
+          return generate({});
         });
 
         text = response.text ?? "";
@@ -98,6 +116,7 @@ export function createGeminiRecognizer(options: {
           ? {
               inputTokens: u.promptTokenCount,
               outputTokens: u.candidatesTokenCount,
+              thinkingTokens: u.thoughtsTokenCount,
               totalTokens: u.totalTokenCount,
             }
           : undefined;

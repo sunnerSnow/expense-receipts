@@ -11,6 +11,7 @@
  *   與 money.ts 的「一律轉分再算」同一個理由
  */
 
+import { resolvePrintedYear } from "./local-calendar";
 import {
   assessDeductibility,
   RECEIPT_DOC_TYPES,
@@ -26,6 +27,8 @@ export interface RawRecognition {
   docType: string;
   invoiceNumber: string;
   invoiceDate: string;
+  /** 單據上印的年份,照抄不換算(如 `69`、`115`);換算由 core 做 */
+  printedYear: string;
   sellerName: string;
   sellerNameZh: string;
   sellerTaxId: string;
@@ -97,6 +100,8 @@ export function buildRecognitionPrompt(input: {
   categories: readonly { code: string; name: string }[];
   /** 本公司統編;null 表示未設定(只報海外單據或不主張進項扣抵) */
   companyTaxId: string | null;
+  /** 今天 `YYYY-MM-DD`:模型不知道現在是哪一年,不給它會把年份猜成訓練資料的年代 */
+  today: string;
 }): string {
   const docTypes = RECEIPT_DOC_TYPES.map((t) => `- ${t}:${DOC_TYPE_HINTS[t]}`).join("\n");
   const cats =
@@ -115,8 +120,14 @@ ${cats}
 ## 規則(務必遵守)
 1. **只讀影像上真的看得到的字**。看不清、被遮住、單據上沒有的欄位,一律回空字串 ""。
    絕對不要推測、不要用常識補、不要拿店名去猜統編。
-2. **日期一律轉成西元 YYYY-MM-DD**。台灣單據常用民國年(如「115-03-08」或「1150308」
-   表示民國 115 年 = 西元 2026 年,加 1911)。看不出年份就回空字串。
+2. **日期**:今天是 ${input.today},單據通常是最近幾個月的。
+   - printedYear:單據上印的**年份,一字不改照抄**,不要換算(「02/12/69」回 69、
+     「115-03-08」與「1150308」回 115、「令和8年」回 令和8、「2026/12/02」回 2026)。
+     單據上沒印年份就回空字串。
+   - invoiceDate:轉成西元 YYYY-MM-DD。各國的紀年與日月順序不同,依單據所在的國家判斷:
+     泰國是「日/月/年」、年份常用佛曆(西元 + 543),所以「02/12/69」是佛曆 2569 年
+     12 月 2 日 = 2026-12-02;台灣用民國年(加 1911);日本用年號(令和 8 年 = 2026);
+     其他國家若用當地曆法也換算成西元。看不出日期就回空字串。
 3. **金額 amount 是「含稅總金額」**(顧客實付的那個數字),純數字不含貨幣符號與千分位,
    例如 1050 或 1050.00。有「總計」「應收」「合計」欄位時以它為準。
 4. **taxAmount 是營業稅額**。單據上有印才填,沒印就回空字串 —— 不要自己用 5% 算。
@@ -158,6 +169,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
     properties: {
       docType: { type: "string", enum: [...RECEIPT_DOC_TYPES], description: "單據類型" },
       invoiceNumber: { type: "string", description: "統一發票號碼,如 AB12345678;無則空字串" },
+      printedYear: { type: "string", description: "單據上印的年份,照抄不換算,如 69、115、2026;沒印則空字串" },
       invoiceDate: { type: "string", description: "西元 YYYY-MM-DD;判讀不出則空字串" },
       sellerName: { type: "string", description: "賣方(店家)名稱,照抄單據原文;無則空字串" },
       sellerNameZh: {
@@ -195,6 +207,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
     required: [
       "docType",
       "invoiceNumber",
+      "printedYear",
       "invoiceDate",
       "sellerName",
       "sellerNameZh",
@@ -209,6 +222,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
     ],
     propertyOrdering: [
       "docType",
+      "printedYear",
       "invoiceDate",
       "sellerName",
       "sellerNameZh",
@@ -231,35 +245,40 @@ function field(obj: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-/** 民國年轉西元;已是西元則原樣回傳。回 null 表示無法判讀 */
-function normalizeDate(raw: string): string | null {
+/**
+ * 日期正規化成西元 `YYYY-MM-DD`;無法判讀回 null。
+ *
+ * 月與日用模型讀的,**年份以單據上印的為準**(`printedYear`,換算規則在
+ * `resolvePrintedYear`):模型看得懂哪個是日、哪個是月,但換算年份常常出錯。
+ * 沒有印年份時才用模型給的年份,同樣過一次換算(它可能直接回 2569 或 115)。
+ */
+function normalizeDate(raw: string, printedYear: string, currency: string, today: string): string | null {
   const s = raw.replace(/[/.]/g, "-").trim();
-
-  // YYYYMMDD / YYYMMDD(民國三碼)
-  const compact = /^(\d{3,4})(\d{2})(\d{2})$/.exec(s.replace(/-/g, ""));
-  if (compact) {
-    const [, y, m, d] = compact as unknown as [string, string, string, string];
-    return buildDate(y, m, d);
-  }
-
-  const parts = /^(\d{2,4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  const parts =
+    // YYYYMMDD / YYYMMDD(民國三碼)
+    /^(\d{3,4})(\d{2})(\d{2})$/.exec(s.replace(/-/g, "")) ??
+    /^(\d{2,4})-(\d{1,2})-(\d{1,2})$/.exec(s);
   if (!parts) return null;
   const [, y, m, d] = parts as unknown as [string, string, string, string];
-  return buildDate(y, m, d);
+  const year =
+    resolvePrintedYear(printedYear, currency, today) ?? resolvePrintedYear(y, currency, today);
+  return year === null ? null : buildDate(year, Number(m), Number(d));
 }
 
-function buildDate(yRaw: string, mRaw: string, dRaw: string): string | null {
-  let year = Number(yRaw);
-  const month = Number(mRaw);
-  const day = Number(dRaw);
-  // 3 碼以下視為民國年(115 → 2026);2 碼也是民國(如 99 年)
-  if (year < 1911) year += 1911;
+function buildDate(year: number, month: number, day: number): string | null {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   // 擋掉 2026-02-31 這種日期
   const probe = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(probe.getTime()) || probe.getUTCDate() !== day) return null;
   return iso;
+}
+
+/** 日期離今天太遠(超過一年前,或在未來):多半是年份讀錯,提醒人看一眼 */
+function isSuspiciousDate(date: string, today: string): boolean {
+  const days = (Date.parse(today) - Date.parse(date)) / 86_400_000;
+  // 留一天給時差:在比台北早的時區拍的單據,日期可能是「明天」
+  return days > 366 || days < -1;
 }
 
 /** 金額字串 → 兩位小數字串;非法回 null */
@@ -346,7 +365,12 @@ function isDocType(v: string): v is ReceiptDocType {
  */
 export function normalizeRecognition(
   raw: unknown,
-  options: { categoryCodes: readonly string[]; companyTaxId: string | null },
+  options: {
+    categoryCodes: readonly string[];
+    companyTaxId: string | null;
+    /** 今天 `YYYY-MM-DD`,判斷年份用 */
+    today: string;
+  },
 ): RecognitionResult {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return { ok: false, error: "辨識結果不是物件" };
@@ -385,8 +409,14 @@ export function normalizeRecognition(
   const isTaiwanDoc = currency === "TWD" && docType !== "foreign";
 
   const invoiceDateRaw = field(obj, "invoiceDate");
-  const invoiceDate = invoiceDateRaw === "" ? null : normalizeDate(invoiceDateRaw);
+  const invoiceDate =
+    invoiceDateRaw === ""
+      ? null
+      : normalizeDate(invoiceDateRaw, field(obj, "printedYear"), currency, options.today);
   if (invoiceDate === null) warnings.push("日期未讀出,請補填");
+  else if (isSuspiciousDate(invoiceDate, options.today)) {
+    warnings.push(`日期 ${invoiceDate} 離今天很遠,請核對年份`);
+  }
 
   const invoiceNumberRaw = field(obj, "invoiceNumber");
   const invoiceNumber =
@@ -448,7 +478,7 @@ export function normalizeRecognition(
   }
 
   if (currency !== "TWD") {
-    // 金額存原幣(見 domain-model);月統計與匯出不會自動換算成台幣
+    // 金額存原幣(見 domain-model);匯出清單不會自動換算成台幣(ADR-0005)
     warnings.push(`外幣單據:金額 ${amount} ${currency} 為原幣,報帳時需自行換算台幣`);
   }
 

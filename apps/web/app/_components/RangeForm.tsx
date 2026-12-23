@@ -1,5 +1,6 @@
 "use client";
 
+import Form from "next/form";
 import { useState } from "react";
 import {
   calendarMonthDays,
@@ -32,7 +33,8 @@ function dayState(day: string, draft: DateRangeDraft): "single" | "start" | "end
  * 直接在月曆上點:第一下是起點,第二下是終點;只點一下就送出 = 只看那一天。
  * 原生的日期欄位一次只能選一天,選一段期間得開兩次選擇器。
  *
- * 選取是這個元件自己的狀態,按「查看」才用 GET 送出(網址帶 `from`、`to`)。
+ * 選取是這個元件自己的狀態,按「查看」才送出(網址帶 `from`、`to`;
+ * 用 next/form,只換內容、不重新載入整個網站)。
  * 選取規則與月曆格子的算法在 core(`pickRangeDay`、`calendarMonthDays`)。
  * 呼叫端要用區間當 `key`:從別的連結換了區間時,這裡的選取才會跟著重設。
  */
@@ -59,7 +61,7 @@ export function RangeForm({
       <summary>
         選日期 <span className="range-current tnum">{formatDateRange(range)}</span>
       </summary>
-      <form method="get" action={action} className="range-body">
+      <Form action={action} className="range-body">
         <input type="hidden" name="from" value={picked.start} />
         <input type="hidden" name="to" value={picked.end} />
 
@@ -120,7 +122,7 @@ export function RangeForm({
         <button type="submit" className="btn btn-block">
           查看 {picked.start === picked.end ? shortDate(picked.start) : `${shortDate(picked.start)} ~ ${shortDate(picked.end)}`}
         </button>
-      </form>
+      </Form>
     </details>
   );
 }

@@ -3,11 +3,13 @@
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  amountToCents,
   formatAmount,
   formatCurrencyCents,
+  normalizeCurrency,
   summarizeDailySpend,
-  type CurrencySpend,
-  type DailyLimits,
+  toUsdCents,
+  type DayRates,
 } from "@expense-receipts/core";
 import { saveDayExclusions, type DayActionState } from "./actions";
 
@@ -26,10 +28,6 @@ export interface DayRow {
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
-function currencyName(code: string): string {
-  return code === "TWD" ? "台幣" : code;
-}
-
 /** `YYYY-MM-DD` 是星期幾。用 UTC 解析再用 UTC 讀,不受瀏覽器時區影響(伺服器與瀏覽器算出來要一樣) */
 function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? "";
@@ -46,12 +44,15 @@ function weekdayOf(date: string): string {
 export function DayCard({
   date,
   rows,
-  limits,
+  limitCents,
+  rates,
 }: {
   date: string;
   rows: DayRow[];
-  /** 各幣別的當日上限(幣別 → 分) */
-  limits: DailyLimits;
+  /** 當日上限(美金分);null = 沒設 */
+  limitCents: number | null;
+  /** 這一天的匯率(1 美金 = 多少) */
+  rates: DayRates;
 }) {
   const [excluded, setExcluded] = useState(
     () => new Set(rows.filter((r) => r.excluded).map((r) => r.id)),
@@ -65,12 +66,13 @@ export function DayCard({
       currency: r.currency,
       excludedFromReport: excluded.has(r.id),
     })),
-    limits,
+    limitCents,
+    { [date]: rates },
   );
   const isOver = day?.isOver ?? false;
-  // 這一天有列入報帳金額的幣別;整個幣別都被勾掉時仍留著有上限的,才看得到「還可以報」
-  const active = (day?.currencies ?? []).filter((c) => c.totalCents > 0 || c.limitCents !== null);
-  const spends: CurrencySpend[] = active.length > 0 ? active : (day?.currencies ?? []).slice(0, 1);
+  const usdCents = day?.usdCents ?? 0;
+  const missingRates = day?.missingRates ?? [];
+  const spends = (day?.currencies ?? []).filter((c) => c.totalCents > 0);
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
@@ -105,51 +107,62 @@ export function DayCard({
         {isOver ? <span className="chip chip-danger">超過上限</span> : null}
       </div>
 
-      {/* 每個幣別一段:合計、離上限還有多少、進度條。幣別之間不換算、各比各的 */}
-      {spends.map((c) => (
-        <div className="day-currency" key={c.currency}>
-          <div className="stats">
-            <div className="stat">
-              <span className="stat-label">
-                列入報帳{spends.length > 1 ? `(${currencyName(c.currency)})` : ""}
-              </span>
-              <span className="stat-value">{formatCurrencyCents(c.totalCents, c.currency)}</span>
-            </div>
-            {c.limitCents !== null ? (
-              <div className="stat">
-                <span className="stat-label">{c.isOver ? "超出" : "還可以報"}</span>
-                <span className="stat-value">
-                  {formatCurrencyCents(
-                    c.isOver ? c.overCents : c.limitCents - c.totalCents,
-                    c.currency,
-                  )}
-                </span>
-              </div>
-            ) : null}
+      {/* 跟上限比的是美金合計;原幣與用的匯率列在下面,對得回單據上的數字 */}
+      <div className="day-currency">
+        <div className="stats">
+          <div className="stat">
+            <span className="stat-label">列入報帳(折合美金)</span>
+            <span className="stat-value">{formatCurrencyCents(usdCents, "USD")}</span>
           </div>
-          {c.limitCents !== null ? (
-            /* 原生 <progress>:長度由 value/max 決定,不必寫內嵌樣式;超過時維持滿格 */
-            <progress
-              className="meter"
-              value={Math.min(c.totalCents, c.limitCents)}
-              max={c.limitCents}
-              data-over={c.isOver}
-              aria-label={`已用${currencyName(c.currency)}當日上限的 ${Math.round((c.totalCents / c.limitCents) * 100)}%`}
-            />
+          {limitCents !== null ? (
+            <div className="stat">
+              <span className="stat-label">{isOver ? "超出" : "還可以報"}</span>
+              <span className="stat-value">
+                {formatCurrencyCents(isOver ? (day?.overCents ?? 0) : limitCents - usdCents, "USD")}
+              </span>
+            </div>
           ) : null}
         </div>
-      ))}
+        {limitCents !== null ? (
+          /* 原生 <progress>:長度由 value/max 決定,不必寫內嵌樣式;超過時維持滿格 */
+          <progress
+            className="meter"
+            value={Math.min(usdCents, limitCents)}
+            max={limitCents}
+            data-over={isOver}
+            aria-label={`已用當日上限的 ${Math.round((usdCents / limitCents) * 100)}%`}
+          />
+        ) : null}
+        {spends.length > 0 ? (
+          <p className="small muted tnum">
+            原幣{" "}
+            {spends
+              .map((c) => {
+                const rate = rates[c.currency];
+                const total = formatCurrencyCents(c.totalCents, c.currency);
+                return rate === undefined
+                  ? total
+                  : `${total}(1 美金 = ${Number(rate.toPrecision(5))} ${c.currency})`;
+              })
+              .join("、")}
+          </p>
+        ) : null}
+      </div>
+
+      {missingRates.length > 0 ? (
+        <p className="banner banner-warn">
+          <span>
+            查不到 {missingRates.join("、")} 這一天的匯率,<strong>沒有算進美金合計</strong>
+            。晚點重新整理會再查一次。
+          </span>
+        </p>
+      ) : null}
 
       {isOver ? (
         <p className="banner banner-danger" role="alert">
           <span>
             這一天超過上限{" "}
-            <strong className="tnum">
-              {spends
-                .filter((c) => c.isOver)
-                .map((c) => formatCurrencyCents(c.overCents, c.currency))
-                .join("、")}
-            </strong>
+            <strong className="tnum">{formatCurrencyCents(day?.overCents ?? 0, "USD")}</strong>
             。勾選不要報的單據,或是維持原樣 —— 要不要照報由你決定。
           </span>
         </p>
@@ -158,6 +171,8 @@ export function DayCard({
       <ul className="day-rows">
         {rows.map((r) => {
           const off = excluded.has(r.id);
+          const code = normalizeCurrency(r.currency);
+          const usd = code === "USD" ? null : toUsdCents(amountToCents(r.amount), code, rates);
           return (
             <li key={r.id} className="day-row" data-off={off}>
               {r.locked ? null : <input type="hidden" name="id" value={r.id} />}
@@ -179,7 +194,12 @@ export function DayCard({
                   <span className="chip">{r.category}</span>
                 </span>
               </Link>
-              <span className="item-amount">{formatAmount(r.amount, r.currency)}</span>
+              <span className="item-amount">
+                {formatAmount(r.amount, r.currency)}
+                {usd !== null ? (
+                  <span className="item-usd">約 {formatCurrencyCents(usd, "USD")}</span>
+                ) : null}
+              </span>
             </li>
           );
         })}

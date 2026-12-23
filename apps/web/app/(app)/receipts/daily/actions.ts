@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { dailyLimits, receipts } from "@expense-receipts/db";
-import { isCurrencyCode, isUploadId, parseDailyLimit } from "@expense-receipts/core";
+import { LIMIT_CURRENCY, isUploadId, parseDailyLimit } from "@expense-receipts/core";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 
@@ -72,52 +72,32 @@ export async function saveDayExclusions(
   return { saved: true };
 }
 
-/** 一次最多送幾個幣別:畫面上只會有個位數,超過就是有人亂送 */
-const MAX_LIMIT_CURRENCIES = 40;
-
 /**
- * 設定各幣別的當日上限。表單每個幣別一格(`limit:THB`),留空 = 那個幣別不設上限。
- * 這是公司的規定,只有管理者能改。只動表單裡有送來的幣別,其他幣別的上限不受影響。
+ * 設定當日上限(美金)。留空 = 不設上限。這是公司的規定,只有管理者能改。
  */
-export async function setDailyLimits(
+export async function setDailyLimit(
   _prev: LimitActionState,
   formData: FormData,
 ): Promise<LimitActionState> {
   const user = await requireAdmin();
 
-  const toSet: { currency: string; amount: string }[] = [];
-  const toClear: string[] = [];
-  const seen = new Set<string>();
-  for (const [key, value] of formData.entries()) {
-    if (!key.startsWith("limit:")) continue;
-    const currency = key.slice("limit:".length);
-    if (!isCurrencyCode(currency) || seen.has(currency)) {
-      return { error: "資料不正確,請重新整理再試" };
-    }
-    seen.add(currency);
-    if (seen.size > MAX_LIMIT_CURRENCIES) return { error: "資料不正確,請重新整理再試" };
+  const value = formData.get("limit");
+  const parsed = parseDailyLimit(typeof value === "string" ? value : "");
+  if (!parsed.ok) return { error: parsed.error };
 
-    const parsed = parseDailyLimit(typeof value === "string" ? value : "");
-    if (!parsed.ok) return { error: `${currency}:${parsed.error}` };
-    if (parsed.cents === null) toClear.push(currency);
-    else toSet.push({ currency, amount: (parsed.cents / 100).toFixed(2) });
+  if (parsed.cents === null) {
+    await getDb().delete(dailyLimits).where(eq(dailyLimits.currency, LIMIT_CURRENCY));
+  } else {
+    const row = {
+      amount: (parsed.cents / 100).toFixed(2),
+      updatedBy: user.id,
+      updatedAt: new Date(),
+    };
+    await getDb()
+      .insert(dailyLimits)
+      .values({ currency: LIMIT_CURRENCY, ...row })
+      .onConflictDoUpdate({ target: dailyLimits.currency, set: row });
   }
-
-  const now = new Date();
-  await getDb().transaction(async (tx) => {
-    if (toClear.length > 0) {
-      await tx.delete(dailyLimits).where(inArray(dailyLimits.currency, toClear));
-    }
-    for (const { currency, amount } of toSet) {
-      await tx
-        .insert(dailyLimits)
-        .values({ currency, amount, updatedBy: user.id, updatedAt: now })
-        .onConflictDoUpdate({
-          target: dailyLimits.currency,
-          set: { amount, updatedBy: user.id, updatedAt: now },
-        });
-    }
-  });
 
   revalidateAll();
   return { saved: true };

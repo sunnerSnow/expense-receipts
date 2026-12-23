@@ -94,6 +94,15 @@ describe("buildExportRows", () => {
     expect(b.rows[0]?.imageFileName).toBe("001_AB12345678.png");
   });
 
+  it("超過 999 張時流水號加寬,檔名排序仍與清單順序一致", () => {
+    const many = Array.from({ length: 1001 }, (_, i) =>
+      rec({ id: String(i).padStart(5, "0"), invoiceNumber: null }),
+    );
+    const names = buildExportRows(many).rows.map((r) => r.imageFileName);
+    expect(names[0]).toMatch(/^0001_/);
+    expect([...names].sort()).toEqual(names);
+  });
+
   it("沒有發票號碼時用賣方名稱當檔名,沒影像則檔名留空", () => {
     expect(
       buildExportRows([rec({ invoiceNumber: null, sellerName: "7-11 忠孝門市" })])[

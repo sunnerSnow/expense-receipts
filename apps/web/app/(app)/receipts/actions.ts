@@ -127,6 +127,7 @@ export async function createReceipt(_prev: ActionState, formData: FormData): Pro
     rawData,
   });
 
+  revalidatePath("/receipts");
   redirect(`/receipts/${id}`);
 }
 
@@ -152,6 +153,7 @@ async function createAiReceipt(
     if (err instanceof IntakeRejectedError) return { error: err.message };
     throw err;
   }
+  revalidatePath("/receipts");
   redirect(`/receipts/${id}`);
 }
 
@@ -291,6 +293,7 @@ export async function deleteReceipt(_prev: ActionState, formData: FormData): Pro
   if (rec.status === "exported") return { error: "已匯出的單據不可刪除" };
 
   await getDb().delete(receipts).where(eq(receipts.id, id));
+  revalidatePath("/receipts");
   redirect("/receipts");
 }
 

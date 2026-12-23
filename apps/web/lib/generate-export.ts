@@ -8,6 +8,7 @@ import { ZipArchive } from "archiver";
 import { and, asc, eq, gte, isNull, lte, inArray } from "drizzle-orm";
 import { categories, exportBatches, receipts, users, type Db } from "@expense-receipts/db";
 import {
+  EXPORT_IMAGE_FOLDER,
   buildExportRows,
   canTransitionStatus,
   dateRangeSlug,
@@ -26,7 +27,10 @@ export type ExportOutcome =
   | { kind: "conflict"; message: string };
 
 /**
- * 把影像打包成 zip(在記憶體裡組);沒有任何影像時回 null(不產生空 zip)。
+ * 把清單與影像打包成 zip(在記憶體裡組);沒有任何影像時回 null,那時 CSV 就是全部。
+ *
+ * 解開後最上層是 CSV 清單,照片都在「收據照片」資料夾裡,檔名以清單的編號開頭 ——
+ * 資料夾依檔名排序就跟清單的順序一模一樣。
  *
  * 在記憶體裡組的前提是量不大:個人用一次幾十張、每張幾 MB。一次上百張大圖
  * 時要改成串流上傳(見 ADR-0010 的代價)。
@@ -34,7 +38,11 @@ export type ExportOutcome =
  * 讀不到影像就**整批失敗**而不是跳過:匯出之後單據會鎖成 exported,
  * 少一張憑證的 zip 交給會計,事後補不回來。
  */
-async function buildImageZip(bundle: ExportBundle, uploads: FileStore): Promise<Uint8Array | null> {
+async function buildExportZip(
+  bundle: ExportBundle,
+  csv: { name: string; bytes: Uint8Array },
+  uploads: FileStore,
+): Promise<Uint8Array | null> {
   const withImage = bundle.rows.filter((r) => r.imagePath !== null && r.imageFileName !== "");
   if (withImage.length === 0) return null;
 
@@ -49,6 +57,8 @@ async function buildImageZip(bundle: ExportBundle, uploads: FileStore): Promise<
   });
   const done = pipeline(archive, sink);
 
+  archive.append(Buffer.from(csv.bytes), { name: csv.name });
+
   // 一張一張讀:並行會讓記憶體高峰變成所有影像的總和再加一倍
   for (const row of withImage) {
     const bytes = await uploads.get(row.imagePath as string);
@@ -58,7 +68,9 @@ async function buildImageZip(bundle: ExportBundle, uploads: FileStore): Promise<
       throw new Error(`第 ${row.seq} 列的影像讀不到(${row.imageFileName}),已取消這次匯出`);
     }
     // 檔名用清單的流水號前綴,會計看第 007 列就找 007 開頭那張
-    archive.append(Buffer.from(bytes), { name: row.imageFileName });
+    archive.append(Buffer.from(bytes), {
+      name: `${EXPORT_IMAGE_FOLDER}/${row.imageFileName}`,
+    });
   }
 
   // finalize 不要 await 在 pipeline 之前,否則資料寫不進串流
@@ -156,9 +168,10 @@ export async function generateExport(deps: {
   const zipKey = `${folder}/${zipName}`;
 
   // 先組 zip:影像讀不到就在這裡失敗,什麼都還沒寫出去
-  const zip = await buildImageZip(bundle, deps.uploads);
+  const csvBytes = new TextEncoder().encode(toCsv(bundle));
+  const zip = await buildExportZip(bundle, { name: csvName, bytes: csvBytes }, deps.uploads);
 
-  await deps.exports.put(csvKey, new TextEncoder().encode(toCsv(bundle)), {
+  await deps.exports.put(csvKey, csvBytes, {
     contentType: "text/csv; charset=utf-8",
     contentDisposition: attachmentDisposition(csvName, `export-${period}.csv`),
   });
