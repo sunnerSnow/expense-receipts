@@ -153,6 +153,9 @@ db 不 import core(保持互不依賴、migration 工具不用跑 core 的程式
 
 - **登入頁例外**:整頁鮮黃、表單是白色收據,不隨深色主題翻轉,所以在 `.login` 裡把 token
   固定成淺色值。GSAP 只用在這一頁(跟滑鼠、登入結果互動的動作);進場與一般動畫用 CSS
+- **可以點的東西至少 44px 高**:看起來小的(`.btn-sm`、`a.chip`、頭像)用透明的 `::before`
+  把可點範圍撐大;單獨一行的文字連結加 `.link-tap`。句子中間的連結例外
+- **每個頁面都要 export `metadata.title`**,只寫頁面名稱(「|報帳單據」由最外層的 layout 補上)
 - **不寫內嵌 `style={{...}}`**。所有樣式走 `apps/web/app/globals.css` 的 token 與
   元件 class(`.card` / `.btn` / `.field` / `.chip` / `.banner` / `.item` …)
 - 顏色、圓角、陰影只用 CSS 變數,不寫死色碼 —— 深色主題靠 token 覆寫,

@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { logout } from "../../login/actions";
 import { CategoriesSection } from "../categories/CategoriesSection";
 import { ChangePasswordForm } from "./ChangePasswordForm";
+
+export const metadata: Metadata = { title: "帳號" };
 
 export default async function AccountPage() {
   const user = await requireUser();

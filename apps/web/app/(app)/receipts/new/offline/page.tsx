@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { OfflineCapture } from "./OfflineCapture";
+
+export const metadata: Metadata = { title: "離線拍收據" };
 
 /**
  * 離線拍收據。
@@ -20,7 +23,10 @@ export default async function OfflineCapturePage() {
       <OfflineCapture />
 
       <p className="small muted">
-        有網路請用 <Link href="/receipts/new">一般上傳</Link>
+        有網路請用{" "}
+        <Link href="/receipts/new" className="link-tap">
+          一般上傳
+        </Link>
       </p>
     </>
   );

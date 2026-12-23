@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { Mascot } from "../../_components/Mascot";
@@ -23,6 +24,8 @@ import {
   STATUS_LABELS,
   sellerTitle,
 } from "@/lib/labels";
+
+export const metadata: Metadata = { title: "單據列表" };
 
 function currentMonth(): string {
   const now = new Date();

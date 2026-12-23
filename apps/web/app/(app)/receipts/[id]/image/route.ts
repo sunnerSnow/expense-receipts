@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
-import { imageMimeTypeOf } from "@expense-receipts/core";
+import { imageMimeTypeOf, isUploadId } from "@expense-receipts/core";
 import { getDb } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { getStores } from "@/lib/storage";
@@ -21,6 +21,7 @@ export async function GET(
   if (!user) return new Response("unauthorized", { status: 401 });
 
   const { id } = await params;
+  if (!isUploadId(id)) return new Response("not found", { status: 404 });
   const rows = await getDb()
     .select({ imagePath: receipts.imagePath })
     .from(receipts)

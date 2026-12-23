@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
@@ -6,6 +7,8 @@ import { Mascot } from "../../../_components/Mascot";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ReviewList } from "./ReviewList";
+
+export const metadata: Metadata = { title: "待審核" };
 
 // 批次「重新辨識」會在同一次執行裡跑 AI 辨識(after)
 export const maxDuration = 300;
@@ -61,7 +64,9 @@ export default async function ReviewPage() {
     <>
       <div className="stack-sm">
         <p className="small">
-          <Link href="/receipts">← 回列表</Link>
+          <Link href="/receipts" className="link-tap">
+            ← 回列表
+          </Link>
         </p>
         <h1>待審核</h1>
       </div>

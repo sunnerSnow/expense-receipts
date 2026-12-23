@@ -121,7 +121,9 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
     <>
       <div className="stack-sm">
         <p className="small">
-          <Link href="/receipts">← 回列表</Link>
+          <Link href="/receipts" className="link-tap">
+            ← 回列表
+          </Link>
         </p>
         <div className="row-between">
           <h1>單據明細</h1>

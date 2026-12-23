@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
@@ -25,6 +26,8 @@ import { OverLimitChips } from "../../../_components/OverLimitChips";
 import { RangeForm } from "../../../_components/RangeForm";
 import { DayCard, type DayRow } from "./DayCard";
 import { LimitForm } from "./LimitForm";
+
+export const metadata: Metadata = { title: "每日明細" };
 
 /**
  * 每日明細:一段日期裡每一天報了哪些單據、合計多少、有沒有超過當日上限。

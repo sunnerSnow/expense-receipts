@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { exportBatches, receipts, users } from "@expense-receipts/db";
@@ -20,6 +21,8 @@ import {
 import { OverLimitChips } from "../../_components/OverLimitChips";
 import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
+
+export const metadata: Metadata = { title: "匯出" };
 
 // 匯出在 server action 裡當場做完:要讀每一張影像來打包 zip(ADR-0010)
 export const maxDuration = 300;
@@ -150,7 +153,7 @@ export default async function ExportsPage({
       ) : (
         <p className="small muted">
           未匯出共 <strong>{waiting?.count ?? 0}</strong> 筆:
-          <Link href={`/exports?${rangeQuery(waitingRange)}`} className="tnum">
+          <Link href={`/exports?${rangeQuery(waitingRange)}`} className="tnum link-tap">
             {formatDateRange(waitingRange)}
           </Link>
         </p>
@@ -202,7 +205,9 @@ export default async function ExportsPage({
           {/* .banner 是直向的 flex:一句話要包成一個 span,不然粗體數字會自己斷成一行 */}
           <span>
             還有 <strong>{unconfirmed.length}</strong> 筆待確認,不會匯出。{" "}
-            <Link href={`/receipts/daily?${rangeQuery(range)}`}>先去確認</Link>
+            <Link href={`/receipts/daily?${rangeQuery(range)}`} className="link-tap">
+              先去確認
+            </Link>
           </span>
         </p>
       ) : null}
@@ -259,9 +264,21 @@ export default async function ExportsPage({
                 <span className="chip">{b.receiptCount} 筆</span>
                 <span className="tnum">{b.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
                 <span>{b.createdByName ?? "—"}</span>
-                {b.filePath ? <a href={`/exports/${b.id}/download?file=csv`}>下載 CSV</a> : null}
-                {b.imageZipPath ? <a href={`/exports/${b.id}/download?file=zip`}>下載 zip(含照片)</a> : null}
               </span>
+              {b.filePath || b.imageZipPath ? (
+                <span className="item-actions">
+                  {b.filePath ? (
+                    <a href={`/exports/${b.id}/download?file=csv`} className="btn btn-sm">
+                      下載 CSV
+                    </a>
+                  ) : null}
+                  {b.imageZipPath ? (
+                    <a href={`/exports/${b.id}/download?file=zip`} className="btn btn-sm">
+                      下載 zip(含照片)
+                    </a>
+                  ) : null}
+                </span>
+              ) : null}
             </div>
           ))}
         </div>

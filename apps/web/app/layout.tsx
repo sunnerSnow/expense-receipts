@@ -16,7 +16,8 @@ const huninn = Huninn({
 });
 
 export const metadata: Metadata = {
-  title: "報帳單據",
+  // 各頁只寫自己的名稱,開多個分頁時才分得出來
+  title: { default: "報帳單據", template: "%s|報帳單據" },
   description: "拍照上傳、辨識、分類、匯出的公司報帳單據管理",
   manifest: "/manifest.webmanifest",
   icons: {

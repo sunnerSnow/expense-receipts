@@ -85,7 +85,9 @@ export function OfflineSync() {
     return (
       <p className="banner banner-warn">
         有 {pending} 筆離線單據還沒送出。
-        <Link href="/receipts/new/offline">去看看</Link>
+        <Link href="/receipts/new/offline" className="link-tap">
+          去看看
+        </Link>
       </p>
     );
   }

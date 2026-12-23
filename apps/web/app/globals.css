@@ -417,6 +417,39 @@ details.card-flat {
   width: 100%;
 }
 
+/* ---------- 手指目標 44px ----------
+   看起來小的按鈕與標籤用透明的 ::before 把可點範圍往外撐到 44px。
+   可以點的標籤做到 36px 高:換行時上下兩排的可點範圍才不會重疊 */
+.btn-sm,
+.btn-quiet,
+a.chip {
+  position: relative;
+}
+
+.btn-sm::before,
+.btn-quiet::before,
+a.chip::before,
+.nav-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -5.5px 0;
+}
+
+.nav-avatar::before {
+  inset: -8px;
+}
+
+a.chip {
+  min-height: 36px;
+}
+
+/* 單獨一行的文字連結:上下撐大可點範圍,負 margin 抵銷,版面不變 */
+.link-tap {
+  display: inline-block;
+  padding-block: 0.95rem;
+  margin-block: -0.95rem;
+}
+
 /* ---------- form fields ---------- */
 .field {
   display: flex;
@@ -878,6 +911,15 @@ a.item:hover {
   grid-column: 1 / -1;
 }
 
+/* 卡片底部的按鈕列 */
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  grid-column: 1 / -1;
+  margin-top: 0.25rem;
+}
+
 /* ---------- nav:黃色導覽帶 ---------- */
 .app-nav {
   position: sticky;
@@ -886,8 +928,8 @@ a.item:hover {
   display: flex;
   align-items: center;
   gap: 0.125rem;
-  padding: calc(0.5rem + env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
-    0.5rem max(0.75rem, env(safe-area-inset-left));
+  padding: calc(0.35rem + env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+    0.35rem max(0.75rem, env(safe-area-inset-left));
   background: var(--y);
   color: var(--on-y);
   border-radius: 0 0 12px 12px;
@@ -908,7 +950,7 @@ a.item:hover {
   display: grid;
   place-items: center;
   width: 2rem;
-  height: 2.25rem;
+  height: 2.75rem;
 }
 
 .nav-logo svg {
@@ -918,7 +960,10 @@ a.item:hover {
 
 .nav-link {
   position: relative;
-  padding: 0.4rem 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.35rem;
   color: var(--on-y);
   font-family: var(--font-display);
   font-size: 1rem;
@@ -937,7 +982,7 @@ a.item:hover {
   position: absolute;
   left: 0.4rem;
   right: 0.4rem;
-  bottom: 0;
+  bottom: 3px;
   height: 7px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5 Q 15 1 28 5 T 54 5 T 80 5 T 98 4' fill='none' stroke='%23232323' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")
     center / 100% 100% no-repeat;
@@ -949,7 +994,10 @@ a.item:hover {
 
 /* 「上傳」是這個工具唯一的高頻動作:黃色帶子上唯一一塊實心的黑 */
 .nav-cta {
-  padding: 0.4rem 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.7rem;
   border-radius: var(--radius-pill);
   background: var(--on-y);
   color: #fff;
@@ -961,6 +1009,7 @@ a.item:hover {
 
 /* 帳號入口:白底黑框的圓形頭像 */
 .nav-avatar {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -1395,9 +1444,17 @@ a.item:hover {
 
 /* details 的觸發列本身要看起來可點 */
 summary {
+  /* 可點範圍撐到 44px,負 margin 抵銷,版面不變 */
+  padding-block: 0.8rem;
+  margin-block: -0.8rem;
   cursor: pointer;
   font-weight: 700;
   color: var(--ink);
+}
+
+/* 展開後底下有內容,往下撐的部分不能再抵銷,否則會被內容蓋住 */
+details[open] > summary {
+  margin-bottom: 0;
 }
 
 summary::marker {
@@ -1541,6 +1598,8 @@ main > .chip {
 .day-row-main {
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
   gap: 0.25rem;
   color: inherit;
   text-decoration: none;

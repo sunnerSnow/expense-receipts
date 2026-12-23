@@ -1,10 +1,13 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
-import { isRecognitionStale, reviewWarnings } from "@expense-receipts/core";
+import { isRecognitionStale, isUploadId, reviewWarnings } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ReceiptDetail } from "./ReceiptDetail";
+
+export const metadata: Metadata = { title: "單據明細" };
 
 // 「重新辨識」會在同一次執行裡跑 AI 辨識(after),含排隊與重試最多 285 秒(見 core 的 recognition-pacing)
 export const maxDuration = 300;
@@ -17,6 +20,8 @@ export default async function ReceiptDetailPage({
   // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
   await requireUser();
   const { id } = await params;
+  // 不是 UUID 的網址直接當作找不到,不要送進資料庫變成 500
+  if (!isUploadId(id)) notFound();
   const db = getDb();
 
   const [rows, cats] = await Promise.all([

@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { categories } from "@expense-receipts/db";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { UploadForm } from "./UploadForm";
+
+export const metadata: Metadata = { title: "上傳單據" };
 
 // 上傳後的 AI 辨識在同一次執行裡跑(after),含排隊與重試最多 285 秒(見 core 的 recognition-pacing)
 export const maxDuration = 300;
@@ -33,7 +36,10 @@ export default async function NewReceiptPage({
       ) : null}
       <UploadForm categories={cats} />
       <p className="small muted">
-        沒訊號?用 <Link href="/receipts/new/offline">離線拍收據</Link>
+        沒訊號?用{" "}
+        <Link href="/receipts/new/offline" className="link-tap">
+          離線拍收據
+        </Link>
       </p>
     </>
   );

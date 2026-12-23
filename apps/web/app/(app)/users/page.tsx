@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { asc } from "drizzle-orm";
 import { users } from "@expense-receipts/db";
 import { getDb } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { UsersAdmin, type UserRow } from "./UsersAdmin";
+
+export const metadata: Metadata = { title: "使用者" };
 
 export default async function UsersPage() {
   // 頁面與每個 action 各自檢查一次 —— server action 是可以被直接呼叫的端點
