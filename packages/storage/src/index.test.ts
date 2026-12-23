@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFileStores, createLocalStore, createR2Store } from "./index";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -119,6 +119,40 @@ describe("createR2Store(只驗網址,不連線)", () => {
   it("會逃出前綴的位置不發網址", async () => {
     expect(await store.presignGet("../exports/x.csv", 60)).toBeNull();
     await expect(store.presignPut("../x.jpg", 60)).rejects.toThrow("不合法");
+  });
+});
+
+describe("createR2Store 寫入(假的 fetch)", () => {
+  const store = createR2Store({
+    accountId: "acct123",
+    accessKeyId: "AKIAEXAMPLE",
+    secretAccessKey: "secret-example",
+    bucket: "receipts",
+    prefix: "exports",
+    legacyRootName: "exports",
+  });
+  const options = { contentType: "text/csv" };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("內容直接交給 fetch,不包成 Request(否則沒有 content-length,R2 回 411)", async () => {
+    const fake = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fake);
+    const body = bytes("csv");
+    await store.put("2026-07/清單.csv", body, options);
+    const [url, init] = fake.mock.calls[0]!;
+    expect(typeof url).toBe("string");
+    expect(init.body).toBe(body);
+    expect(new Headers(init.headers).get("authorization")).toContain("AWS4-HMAC-SHA256");
+  });
+
+  it("5xx 會再試,4xx 不會", async () => {
+    const statuses = [503, 200, 411];
+    const fake = vi.fn(async () => new Response(null, { status: statuses.shift() }));
+    vi.stubGlobal("fetch", fake);
+    await store.put("a.csv", bytes("x"), options);
+    expect(fake).toHaveBeenCalledTimes(2);
+    await expect(store.put("a.csv", bytes("x"), options)).rejects.toThrow("411");
+    expect(fake).toHaveBeenCalledTimes(3);
   });
 });
 

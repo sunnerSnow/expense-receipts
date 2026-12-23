@@ -220,12 +220,21 @@ export function createR2Store(config: R2Config): FileStore {
   ): Promise<Response> {
     const headers: Record<string, string> = { "content-type": options.contentType, ...extraHeaders };
     if (options.contentDisposition) headers["content-disposition"] = options.contentDisposition;
-    return client.fetch(objectUrl(key), {
-      method: "PUT",
-      // 型別斷言:fetch 的 body 型別只收 ArrayBuffer 為底的陣列,實際上任何 Uint8Array 都能送
-      body: bytes as Uint8Array<ArrayBuffer>,
-      headers,
-    });
+    /*
+      只用 aws4fetch 簽章,內容自己送。`client.fetch()` 會先包成 Request,經過 Next.js
+      改過的 fetch 之後內容變成串流、沒有 content-length,R2 會回 411(正式站踩過)。
+    */
+    for (let attempt = 0; ; attempt += 1) {
+      const signed = await client.sign(objectUrl(key), { method: "PUT", headers });
+      const res = await fetch(signed.url, {
+        method: "PUT",
+        headers: signed.headers,
+        // 型別斷言:fetch 的 body 型別只收 ArrayBuffer 為底的陣列,實際上任何 Uint8Array 都能送
+        body: bytes as Uint8Array<ArrayBuffer>,
+      });
+      if (res.status < 500 || attempt >= 2) return res;
+      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
+    }
   }
 
   return {
