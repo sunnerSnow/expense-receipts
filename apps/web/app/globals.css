@@ -1232,7 +1232,8 @@ a.item:hover {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     align-items: center;
-    padding-inline: 4vw;
+    /* 手機橫放時避開瀏海 */
+    padding-inline: max(4vw, env(safe-area-inset-left)) max(4vw, env(safe-area-inset-right));
   }
 
   /* 標誌在左上、標題靠下,跟右邊從上往下出的紙錯開 */
