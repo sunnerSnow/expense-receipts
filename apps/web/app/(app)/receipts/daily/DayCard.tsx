@@ -74,6 +74,12 @@ export function DayCard({
   const missingRates = day?.missingRates ?? [];
   const spends = (day?.currencies ?? []).filter((c) => c.totalCents > 0);
 
+  const rateText = (currency: string) => {
+    const rate = rates[currency];
+    return rate === undefined ? "" : `(參考匯率 1 美金 = ${Number(rate.toPrecision(5))} ${currency})`;
+  };
+  const overOriginal = day?.overByCurrency ?? [];
+
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
 
@@ -120,6 +126,11 @@ export function DayCard({
               <span className="stat-value">
                 {formatCurrencyCents(isOver ? (day?.overCents ?? 0) : limitCents - usdCents, "USD")}
               </span>
+              {overOriginal.length > 0 ? (
+                <span className="small muted tnum">
+                  約 {overOriginal.map((o) => formatCurrencyCents(o.cents, o.currency)).join(" 或 ")}
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -137,13 +148,7 @@ export function DayCard({
           <p className="small muted tnum">
             原幣{" "}
             {spends
-              .map((c) => {
-                const rate = rates[c.currency];
-                const total = formatCurrencyCents(c.totalCents, c.currency);
-                return rate === undefined
-                  ? total
-                  : `${total}(1 美金 = ${Number(rate.toPrecision(5))} ${c.currency})`;
-              })
+              .map((c) => formatCurrencyCents(c.totalCents, c.currency) + rateText(c.currency))
               .join("、")}
           </p>
         ) : null}
@@ -163,7 +168,18 @@ export function DayCard({
           <span>
             這一天超過上限{" "}
             <strong className="tnum">{formatCurrencyCents(day?.overCents ?? 0, "USD")}</strong>
-            。勾選不要報的單據,或是維持原樣 —— 要不要照報由你決定。
+
+            {overOriginal.length > 0 ? (
+              <>
+                ,約{" "}
+                <strong className="tnum">
+                  {overOriginal
+                    .map((o) => formatCurrencyCents(o.cents, o.currency) + rateText(o.currency))
+                    .join(" 或 ")}
+                </strong>
+              </>
+            ) : null}
+            。勾選不要報的單據,上面的數字會跟著變;或是維持原樣 —— 要不要照報由你決定。
           </span>
         </p>
       ) : null}

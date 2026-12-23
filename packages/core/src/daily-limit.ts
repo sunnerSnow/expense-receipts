@@ -1,4 +1,4 @@
-import { toUsdCents, type RatesByDate } from "./exchange-rate";
+import { LIMIT_CURRENCY, toUsdCents, type DayRates, type RatesByDate } from "./exchange-rate";
 import { amountToCents, isValidAmount } from "./money";
 
 /**
@@ -51,6 +51,12 @@ export interface DailySpend {
   limitCents: number | null;
   /** 超過上限多少;沒超過或沒設上限時為 0 */
   overCents: number;
+  /**
+   * 超出的金額換回原幣(美金除外),一個幣別一筆。是**同一筆超出的不同說法**,不能相加:
+   * 剔掉其中一個幣別這麼多,就回到上限內。整個幣別剔光也不夠的不列(全都不夠時才都列)。
+   * 沒超過時是空的
+   */
+  overByCurrency: CurrencyTotal[];
   isOver: boolean;
   /** 有設上限、算得到的部分還沒超過,但有幣別查不到匯率 —— 不能說它沒超過 */
   isUncertain: boolean;
@@ -78,6 +84,35 @@ function byCurrency(a: string, b: string): number {
   if (a === BASE_CURRENCY) return -1;
   if (b === BASE_CURRENCY) return 1;
   return a.localeCompare(b);
+}
+
+/** 超過上限時,每個原幣各要剔掉多少才回到上限內,見 `DailySpend.overByCurrency` */
+function overInOriginal(
+  currencies: readonly CurrencySpend[],
+  limitCents: number,
+  rates: DayRates,
+): CurrencyTotal[] {
+  const spends = currencies.flatMap((c) => {
+    const perUsd = c.currency === LIMIT_CURRENCY ? 1 : rates[c.currency];
+    return c.usdCents === null || perUsd === undefined || c.totalCents <= 0
+      ? []
+      : [{ ...c, usdCents: c.usdCents, perUsd }];
+  });
+  // 用沒有四捨五入的美金算:3850 泰銖上限 3400 時要說超出 450,不是 450.16
+  const exactOver = spends.reduce((sum, c) => sum + c.totalCents / c.perUsd, 0) - limitCents;
+  const roundedOver = spends.reduce((sum, c) => sum + c.usdCents, 0) - limitCents;
+
+  const result = spends
+    .filter((c) => c.currency !== LIMIT_CURRENCY)
+    .map((c) => {
+      // 去掉浮點誤差再進位,免得 45000.000000001 變成 45001
+      const exact = Math.ceil(Number((exactOver * c.perUsd).toFixed(4)));
+      // 判斷有沒有超過用的是四捨五入後的數字,這是讓它回到上限內的最少金額
+      const least = Math.floor(c.totalCents - (c.usdCents - roundedOver + 0.5) * c.perUsd) + 1;
+      return { currency: c.currency, cents: Math.max(exact, least), totalCents: c.totalCents };
+    });
+  const enough = result.filter((c) => c.cents <= c.totalCents);
+  return (enough.length > 0 ? enough : result).map(({ currency, cents }) => ({ currency, cents }));
 }
 
 /**
@@ -135,6 +170,8 @@ export function summarizeDailySpend(
       }
       const overCents = limitCents === null ? 0 : Math.max(0, usdCents - limitCents);
       const isOver = overCents > 0;
+      const overByCurrency =
+        isOver && limitCents !== null ? overInOriginal(currencies, limitCents, rates[date] ?? {}) : [];
       return {
         date,
         count: day.count,
@@ -143,6 +180,7 @@ export function summarizeDailySpend(
         missingRates,
         limitCents,
         overCents,
+        overByCurrency,
         isOver,
         isUncertain: limitCents !== null && !isOver && missingRates.length > 0,
       };

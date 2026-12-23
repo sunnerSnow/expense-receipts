@@ -709,6 +709,11 @@ details.card-flat {
   text-decoration: none;
 }
 
+/* 內容可能很長的標籤,手機上要能換行 */
+.chip-wrap {
+  white-space: normal;
+}
+
 .chip .muted {
   color: inherit;
   opacity: 0.65;

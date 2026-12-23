@@ -46,6 +46,51 @@ describe("summarizeDailySpend", () => {
     ]);
   });
 
+  it("超出的金額換回當天每個原幣;剔掉那麼多就剛好回到上限內", () => {
+    const list = [r(D, "1600"), r(D, "1870", thb), r(D, "1", { currency: "USD" }), r(D, "9", { currency: "LAK" })];
+    const [day] = summarizeDailySpend(list, LIMIT, RATES);
+    // 超出 6 美金 = 192 台幣 = 204 泰銖;美金不重複列,查不到匯率的不列
+    expect(day?.overByCurrency).toEqual([
+      { currency: "TWD", cents: 19200 },
+      { currency: "THB", cents: 20400 },
+    ]);
+    const [ok] = summarizeDailySpend([r(D, "1600"), r(D, "1666", thb), r(D, "1", { currency: "USD" })], LIMIT, RATES);
+    expect(ok).toMatchObject({ isOver: false, overByCurrency: [] });
+  });
+
+  it("不會因為美金四捨五入而多說或少說", () => {
+    // 上限 100 美金 = 3400 泰銖:3850 就是超出 450,不是 13.24 × 34 = 450.16
+    const [day] = summarizeDailySpend([r(D, "3850", thb)], LIMIT, RATES);
+    expect(day).toMatchObject({ overCents: 1324, overByCurrency: [{ currency: "THB", cents: 45000 }] });
+  });
+
+  it("照著剔掉那麼多,一定回到上限內", () => {
+    for (const [thbRate, twdRate] of [[31.4567, 32.119], [0.77, 1450.5], [34, 32]] as const) {
+      const rates = { [D]: { THB: thbRate, TWD: twdRate } };
+      for (let i = 1; i <= 40; i += 1) {
+        const amounts = { THB: Math.round(thbRate * (6000 + i * 137)), TWD: Math.round(twdRate * (5000 + i * 91)) };
+        const day = (a: typeof amounts) =>
+          summarizeDailySpend(
+            [r(D, (a.THB / 100).toFixed(2), thb), r(D, (a.TWD / 100).toFixed(2))],
+            LIMIT,
+            rates,
+          )[0];
+        for (const { currency, cents } of day(amounts)?.overByCurrency ?? []) {
+          const key = currency as "THB" | "TWD";
+          if (cents > amounts[key]) continue;
+          expect(day({ ...amounts, [key]: amounts[key] - cents })?.isOver).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("整個幣別剔光也不夠的不列;每個都不夠時全列", () => {
+    const [day] = summarizeDailySpend([r(D, "32"), r(D, "6800", thb)], LIMIT, RATES);
+    expect(day?.overByCurrency).toEqual([{ currency: "THB", cents: 343400 }]);
+    const [both] = summarizeDailySpend([r(D, "8000"), r(D, "8500", thb)], LIMIT, RATES);
+    expect(both?.overByCurrency.map((o) => o.currency)).toEqual(["TWD", "THB"]);
+  });
+
   it("用單據當天的匯率,不是別天的", () => {
     const days = summarizeDailySpend(
       [r("2026-12-09", "3400", thb), r(D, "3400", thb)],
