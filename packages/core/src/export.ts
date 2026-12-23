@@ -11,6 +11,7 @@
 import { dateRangeSlug, type DateRange } from "./date-range";
 import { amountToCents } from "./money";
 import type { Deductibility, ReceiptDocType } from "./receipt";
+import { sortByDateAndShop } from "./shop";
 
 /** 匯出所需的單據形狀(對應 DB receipts 的子集 + join 出來的名稱) */
 export interface ReceiptForExport {
@@ -123,17 +124,17 @@ function extOf(imagePath: string): string {
 /**
  * 組裝匯出清單。
  *
- * 排序:日期 → 發票號碼 → id。刻意用穩定排序(而非 DB 的預設順序),
+ * 排序:日期 → 商店 → 發票號碼 → id。刻意用穩定排序(而非 DB 的預設順序),
  * 這樣同一批單據重跑匯出,編號與影像檔名一致,方便對帳。
  */
 export function buildExportRows(receipts: readonly ReceiptForExport[]): ExportBundle {
-  const sorted = [...receipts].sort((a, b) => {
-    const byDate = (a.invoiceDate ?? "").localeCompare(b.invoiceDate ?? "");
-    if (byDate !== 0) return byDate;
+  // 先排號碼與 id:同一間店裡會維持這個順序,結果才跟傳進來的順序無關
+  const byNumberAndId = [...receipts].sort((a, b) => {
     const byNumber = (a.invoiceNumber ?? "").localeCompare(b.invoiceNumber ?? "");
     if (byNumber !== 0) return byNumber;
     return a.id.localeCompare(b.id);
   });
+  const sorted = sortByDateAndShop(byNumberAndId, "asc");
 
   const totalsCents = new Map<string, number>();
   // 補零補到夠寬:超過 999 張時若還是三位數,檔案總管依檔名排序會跟清單順序對不起來

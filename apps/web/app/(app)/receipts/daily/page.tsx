@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import {
   formatCurrencyCents,
   formatDateRange,
+  sortByDateAndShop,
   summarizeDailySpend,
   totalsByCurrency,
   type DateRange,
@@ -46,7 +47,7 @@ export default async function DailyPage({
   const label = formatDateRange(range);
   const today = todayInTaipei();
 
-  const [limitCents, rows] = await Promise.all([
+  const [limitCents, unsorted] = await Promise.all([
     getDailyLimit(),
     // 只拿畫面要用的欄位:整列會連辨識原始資料(raw_data)一起搬出來
     getDb()
@@ -65,8 +66,10 @@ export default async function DailyPage({
       .from(receipts)
       .leftJoin(categories, eq(receipts.categoryId, categories.id))
       .where(and(gte(receipts.invoiceDate, range.start), lte(receipts.invoiceDate, range.end)))
-      .orderBy(desc(receipts.invoiceDate), asc(receipts.createdAt)),
+      .orderBy(asc(receipts.createdAt), asc(receipts.id)),
   ]);
+  // 新的日期在前,同一天的依商店排
+  const rows = sortByDateAndShop(unsorted, "desc");
   const rates = await getUsdRates(rows.map((r) => ({ date: r.invoiceDate, currency: r.currency })));
 
   const days = summarizeDailySpend(rows, limitCents, rates);

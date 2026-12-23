@@ -6,6 +6,7 @@ import {
   matchShop,
   pickShopName,
   resolveShopName,
+  sortByDateAndShop,
   type ShopIdentity,
 } from "./shop";
 
@@ -101,6 +102,47 @@ describe("groupByShop", () => {
       shop("CP ALL,7-Eleven ปากซอย(23254)", SEVEN),
     ]);
     expect(groups.map((g) => g.length)).toEqual([3, 1]);
+  });
+});
+
+describe("sortByDateAndShop", () => {
+  const on = (invoiceDate: string | null, name: string | null, zh: string | null = null) => ({
+    ...shop(name, null, zh),
+    invoiceDate,
+  });
+  const names = (list: { invoiceDate: string | null; sellerName: string | null }[]) =>
+    list.map((r) => `${r.invoiceDate?.slice(8) ?? "-"} ${r.sellerName ?? "-"}`);
+
+  it("日期照方向排,同一天依商店排、同店排在一起,沒店名的最後;沒日期的最前面", () => {
+    const list = [on("2026-12-01", "KFC"), on("2026-12-02", "Zebra"), on("2026-12-02", null), on("2026-12-02", "Apple"), on("2026-12-02", "ZEBRA"), on(null, "X")];
+    expect(names(sortByDateAndShop(list, "desc"))).toEqual(["- X", "02 Apple", "02 Zebra", "02 ZEBRA", "02 -", "01 KFC"]);
+    expect(names(sortByDateAndShop(list, "asc"))[1]).toBe("01 KFC");
+    expect(sortByDateAndShop([], "asc")).toEqual([]);
+  });
+
+  it("同一間店裡維持傳進來的順序,不管大小寫", () => {
+    const day = "2026-12-02";
+    for (const list of [["ZEBRA", "Zebra", "ZEBRA"], ["Zebra", "ZEBRA", "Zebra"]]) {
+      const sorted = sortByDateAndShop([...list.map((n) => on(day, n)), on(day, "Apple")], "asc");
+      expect(sorted.map((r) => r.sellerName)).toEqual(["Apple", ...list]);
+    }
+  });
+
+  it("同一間店的兩種寫法之間不會夾進另一家相似的店,也沒有漏掉或重複", () => {
+    const tax = (name: string) => ({ ...on("2026-12-02", name), sellerTaxId: SEVEN });
+    const list = [tax("Siam Kitchen"), tax("Siam Paragon Food"), tax("Slam Kitchen")];
+    for (const input of [list, [...list].reverse()]) {
+      const order = sortByDateAndShop(input, "asc").map((r) => r.sellerName);
+      expect(order).toHaveLength(3);
+      expect(Math.abs(order.indexOf("Siam Kitchen") - order.indexOf("Slam Kitchen"))).toBe(1);
+      expect(order).toContain("Siam Paragon Food");
+    }
+  });
+
+  it("中文名一樣的不同店也不會交錯", () => {
+    const day = "2026-12-02";
+    const list = [on(day, "7-Eleven", "便利商店"), on(day, "FamilyMart", "便利商店"), on(day, "7-Eleven", "便利商店")];
+    expect(names(sortByDateAndShop(list, "asc"))).toEqual(["02 7-Eleven", "02 7-Eleven", "02 FamilyMart"]);
   });
 });
 

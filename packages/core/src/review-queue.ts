@@ -9,7 +9,7 @@ import { normalizeCurrency } from "./daily-limit";
 import { amountToCents } from "./money";
 import { confirmBlocker, type ReceiptStatus, type RecognitionStatus } from "./receipt";
 import { reviewWarnings } from "./recognition";
-import { canUnifyShopName, groupByShop, pickShopName, type ShopIdentity, type ShopName } from "./shop";
+import { canUnifyShopName, compareShopName, groupByShop, pickShopName, type ShopIdentity, type ShopName } from "./shop";
 
 /** 一次最多選幾張上傳 */
 export const BATCH_UPLOAD_MAX = 50;
@@ -146,11 +146,7 @@ export function buildReviewDays<T extends ReviewReceipt>(receipts: readonly T[])
       shops: groupByShop(list)
         .map((g) => buildShop(date, g))
         .filter((s) => s.items.length > 0)
-        .sort((a, b) => {
-          // 沒有店名的排最後
-          if (a.name === null || b.name === null) return Number(a.name === null) - Number(b.name === null);
-          return a.name.sellerName.localeCompare(b.name.sellerName, "zh-Hant");
-        }),
+        .sort((a, b) => compareShopName(a.name, b.name)),
     }))
     .filter((d) => d.shops.length > 0)
     .sort((a, b) => {

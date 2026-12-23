@@ -66,7 +66,7 @@ users ──< receipts >── categories
 | `period_start` / `period_end` | 這一批涵蓋的日期區間,兩端都包含(使用者自訂,見 ADR-0011)。改成自訂區間之前的舊批次是 NULL |
 | `period_year` / `period_month` | 起日的年月(舊欄位,NOT NULL)。`period_start` 是 NULL 的舊批次才代表整個月 |
 | `file_path` | CSV 清單的相對鍵值(相對於 `EXPORT_DIR`,如 `2026-07/報帳清單_2026-07.csv`);早期資料是絕對路徑,讀取時正規化(ADR-0007) |
-| `image_zip_path` | zip 的相對鍵值:CSV 清單 +「收據照片」資料夾,照片以清單編號開頭(舊批次只有照片、沒有資料夾)(該批完全沒有影像時為 NULL) |
+| `image_zip_path` | zip 的相對鍵值:CSV 清單 +「收據照片」資料夾,照片以清單編號開頭;清單依日期、商店、發票號碼排(舊批次只有照片、沒有資料夾)(該批完全沒有影像時為 NULL) |
 | `receipt_count` | 這批單據筆數 |
 | `currency_totals` | 各幣別小計,如 `{"TWD":"1373.00","THB":"547.00"}`;不換算 |
 

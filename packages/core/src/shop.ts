@@ -232,3 +232,67 @@ export function resolveShopName(shop: ShopIdentity, known: readonly KnownShop[])
     .sort(byUse)[0];
   return { ...own, sellerNameZh: related?.sellerNameZh ?? own.sellerNameZh };
 }
+
+/** 依店名排,沒有店名的最後 */
+export function compareShopName(a: ShopName | null, b: ShopName | null): number {
+  if (a === null || b === null) return Number(a === null) - Number(b === null);
+  return a.sellerName.localeCompare(b.sellerName, "zh-Hant");
+}
+
+/**
+ * 只把確定同一間(strong)的分在一起;A 對得上 B、B 對得上 C,三張就是同一間。
+ * 不像 `groupByShop()` 會把可能是另一家店的也放進來。組內維持傳進來的順序。
+ */
+function groupBySameShop<T extends ShopIdentity>(items: readonly T[]): T[][] {
+  const rest = [...items];
+  const groups: T[][] = [];
+  for (let first = rest.shift(); first !== undefined; first = rest.shift()) {
+    const group = new Set<T>([first]);
+    // 邊走邊加:Set 的迭代會走到後來才加進去的
+    for (const member of group) {
+      for (let i = rest.length - 1; i >= 0; i -= 1) {
+        const other = rest[i];
+        if (other !== undefined && matchShop(member, other) === "strong") {
+          group.add(other);
+          rest.splice(i, 1);
+        }
+      }
+    }
+    groups.push(items.filter((item) => group.has(item)));
+  }
+  return groups;
+}
+
+/**
+ * 單據排序:先依日期(沒有日期的最前面),同一天的依商店排,同一間店的排在一起 ——
+ * 寫法不同的也算同一間。同一間店裡維持傳進來的順序,沒有店名的排當天最後。
+ *
+ * 單據列表、每日明細、匯出清單都用這個。
+ */
+export function sortByDateAndShop<T extends ShopIdentity & { invoiceDate: string | null }>(
+  items: readonly T[],
+  direction: "asc" | "desc",
+): T[] {
+  const byDate = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.invoiceDate ?? "";
+    const list = byDate.get(key);
+    if (list) list.push(item);
+    else byDate.set(key, [item]);
+  }
+  const sign = direction === "asc" ? 1 : -1;
+  return [...byDate]
+    .sort(([a], [b]) => {
+      if (a === "" || b === "") return Number(b === "") - Number(a === "");
+      return sign * (a < b ? -1 : 1);
+    })
+    .flatMap(([, list]) =>
+      groupBySameShop(list)
+        .map((group) => ({
+          name: pickShopName(group.map((g) => ({ ...g, count: 1, confirmedCount: 0 }))),
+          group,
+        }))
+        .sort((a, b) => compareShopName(a.name, b.name))
+        .flatMap((g) => g.group),
+    );
+}

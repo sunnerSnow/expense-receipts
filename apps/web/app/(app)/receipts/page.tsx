@@ -1,11 +1,12 @@
 import Form from "next/form";
 import Link from "next/link";
 import { Mascot } from "../../_components/Mascot";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { categories, receipts } from "@expense-receipts/db";
 import {
   formatAmount,
   formatCents,
+  sortByDateAndShop,
   summarizeReceipts,
   RECEIPT_STATUSES,
   type ReceiptStatus,
@@ -109,7 +110,7 @@ export default async function ReceiptsPage({
   const conds = [gte(receipts.invoiceDate, start), lt(receipts.invoiceDate, next)];
   if (status) conds.push(eq(receipts.status, status));
 
-  const [{ over: overLimit }, rows] = await Promise.all([
+  const [{ over: overLimit }, unsorted] = await Promise.all([
     checkDailyLimit(monthToDateRange(month) ?? { start, end: start }),
     // 只拿畫面要用的欄位:整列會連辨識原始資料(raw_data)一起搬出來
     db
@@ -130,8 +131,10 @@ export default async function ReceiptsPage({
       .from(receipts)
       .leftJoin(categories, eq(receipts.categoryId, categories.id))
       .where(and(...conds))
-      .orderBy(desc(receipts.invoiceDate)),
+      .orderBy(asc(receipts.createdAt), asc(receipts.id)),
   ]);
+  // 新的日期在前,同一天的依商店排
+  const rows = sortByDateAndShop(unsorted, "desc");
 
   // 不列入報帳的單據照樣列在下面(找得到、改得回來),但不算進統計
   const excludedCount = rows.filter((r) => r.excludedFromReport).length;

@@ -140,6 +140,7 @@ export {
   matchShop,
   pickShopName,
   resolveShopName,
+  sortByDateAndShop,
   type KnownShop,
   type ShopIdentity,
   type ShopMatch,

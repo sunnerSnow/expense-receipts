@@ -89,6 +89,19 @@ describe("buildExportRows", () => {
     ]);
   });
 
+  it("同一天的依商店排,同一間店的不同寫法排在一起;跟傳進來的順序無關", () => {
+    const list = [
+      rec({ id: "a", invoiceNumber: null, sellerName: "KFC", sellerTaxId: null }),
+      rec({ id: "b", invoiceNumber: null, sellerName: "7-Eleven", sellerTaxId: null }),
+      rec({ id: "c", invoiceNumber: null, sellerName: "Gindaco", sellerTaxId: null }),
+      rec({ id: "d", invoiceNumber: null, sellerName: "7-ELEVEN (24283)", sellerTaxId: null }),
+      rec({ id: "e", invoiceNumber: null, sellerName: null, sellerTaxId: null }),
+    ];
+    for (const input of [list, [...list].reverse()]) {
+      expect(buildExportRows(input).rows.map((r) => r.receiptId)).toEqual(["b", "d", "c", "a", "e"]);
+    }
+  });
+
   it("影像檔名以流水號開頭,方便對照清單", () => {
     const b = buildExportRows([rec({ imagePath: "/uploads/x.png" })]);
     expect(b.rows[0]?.imageFileName).toBe("001_AB12345678.png");
