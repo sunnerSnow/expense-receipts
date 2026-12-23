@@ -34,8 +34,17 @@ describe("pickForDailyLimit", () => {
     expect(pickForDailyLimit([row("a", null, "10"), row("b", null, "10")], 10_000, RATES)).toEqual([]);
   });
 
-  it("已經不列入的不會被放回來", () => {
-    expect(pickForDailyLimit([row("a", "Alpha", "10"), row("b", "Bravo", "20", { excluded: true })], 10_000, RATES)).toEqual([]);
+  it("已經不列入的也拿來重新組合,結果跟現在怎麼勾無關", () => {
+    const rows = [row("a", "Alpha", "60"), row("b", "Bravo", "50"), row("c", "Delta", "50")];
+    for (const off of [[], ["b"], ["b", "c"], ["a", "b", "c"]]) {
+      const now = rows.map((r) => ({ ...r, excluded: off.includes(r.id) }));
+      expect(pickForDailyLimit(now, 10_000, RATES)).toEqual(["a"]);
+    }
+  });
+
+  it("已匯出又不列入的不佔額度,也不擋同一間店", () => {
+    const rows = [row("x", "Alpha", "90", { locked: true, excluded: true }), row("a", "Alpha", "80")];
+    expect(pickForDailyLimit(rows, 10_000, RATES)).toEqual(["x"]);
   });
 
   it("已匯出的佔掉額度,同一間店也不再挑", () => {
@@ -51,6 +60,7 @@ describe("pickForDailyLimit", () => {
   it("沒有金額或查不到匯率的維持原樣", () => {
     const rows = [row("a", "Alpha", "10"), row("b", "Bravo", "0"), row("c", "Delta", "99", { currency: "XXX" })];
     expect(pickForDailyLimit(rows, 1_000, RATES)).toEqual([]);
+    expect(pickForDailyLimit(rows.map((r) => ({ ...r, excluded: r.id !== "a" })), 1_000, RATES)).toEqual(["b", "c"]);
   });
 
   it("一張都放不進上限時不建議", () => {

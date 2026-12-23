@@ -8,7 +8,7 @@ export interface ReceiptForDayPick extends ShopIdentity {
   id: string;
   amount: string;
   currency: string;
-  /** 現在是不是「不列入」 */
+  /** 現在是不是「不列入」;只影響已匯出與無法比較的 */
   excluded: boolean;
   /** 已匯出,不能再改 */
   locked: boolean;
@@ -28,13 +28,13 @@ function usdCostCents(r: ReceiptForDayPick, rates: DayRates): number | null {
 
 /**
  * 從一天的單據裡挑出最接近、但不超過當日上限的組合,同一間店(看店名)最多一張。
- * 只是建議,要由人確認後才存檔。
+ * 只是建議,要由人確認後才存檔;不要的話回到人原本挑的。
  *
- * - 只從現在列入的裡面挑:人已經勾掉的不會被放回來
+ * - 整天的都拿來重新組合,已經勾「不列入」的也算 —— 只從剩下的挑,會比人自己挑的還差
  * - 已匯出的照算進合計,同一間店也不再挑
  * - 沒有金額、查不到匯率的無法比較,維持原樣
  *
- * @returns 要改成「不列入」的 id;沒有任何一張放得進上限時回 null
+ * @returns 該「不列入」的 id(其餘都列入);沒有任何一張放得進上限時回 null
  */
 export function pickForDailyLimit(
   receipts: readonly ReceiptForDayPick[],
@@ -43,7 +43,7 @@ export function pickForDailyLimit(
 ): string[] | null {
   let budget = limitCents;
   const shops: { id: string; cost: number }[][] = [];
-  for (const group of groupBySimilarShop(receipts.filter((r) => !r.excluded))) {
+  for (const group of groupBySimilarShop(receipts.filter((r) => !(r.locked && r.excluded)))) {
     const priced = group.flatMap((r) => {
       const cost = usdCostCents(r, rates);
       return cost === null || cost <= 0 ? [] : [{ id: r.id, cost, locked: r.locked }];
@@ -72,5 +72,8 @@ export function pickForDailyLimit(
 
   const picked = [...best.values()].reduce((a, b) => (b.sum > a.sum ? b : a)).ids;
   if (picked.length === 0) return null;
-  return shops.flat().map((r) => r.id).filter((id) => !picked.includes(id));
+  const compared = new Set(shops.flat().map((r) => r.id));
+  return receipts
+    .filter((r) => (compared.has(r.id) ? !picked.includes(r.id) : r.excluded))
+    .map((r) => r.id);
 }

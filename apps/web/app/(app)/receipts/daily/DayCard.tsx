@@ -61,8 +61,18 @@ export function DayCard({
   const [excluded, setExcluded] = useState(
     () => new Set(rows.filter((r) => r.excluded).map((r) => r.id)),
   );
-  const [noPick, setNoPick] = useState(false);
-  const [state, action, pending] = useActionState(saveDayExclusions, {} as DayActionState);
+  /** 自動挑選還沒確認時,放使用者原本的勾選;按取消就回到這裡 */
+  const [beforePick, setBeforePick] = useState<Set<string> | null>(null);
+  const [pickNote, setPickNote] = useState<string | null>(null);
+  const [state, action, pending] = useActionState(
+    async (prev: DayActionState, data: FormData) => {
+      const result = await saveDayExclusions(prev, data);
+      // 存失敗時還要能取消,所以成功才清掉
+      if (!result.error) setBeforePick(null);
+      return result;
+    },
+    {} as DayActionState,
+  );
 
   const [day] = summarizeDailySpend(
     rows.map((r) => ({
@@ -87,7 +97,7 @@ export function DayCard({
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
   const editable = rows.some((r) => !r.locked);
-  const canPick = limitCents !== null && rows.filter((r) => !r.locked && !excluded.has(r.id)).length > 1;
+  const canPick = limitCents !== null && beforePick === null && rows.filter((r) => !r.locked).length > 1;
 
   /*
     自己接 submit、不用 <form action>:React 在 action 完成後會把表單重設回初始值,
@@ -100,7 +110,7 @@ export function DayCard({
     startTransition(() => action(data));
   }
 
-  /** 只改畫面上的勾選,要按儲存才算數 */
+  /** 只是預覽,按「確認」才算數 */
   function autoPick() {
     if (limitCents === null) return;
     const drop = pickForDailyLimit(
@@ -108,11 +118,22 @@ export function DayCard({
       limitCents,
       rates,
     );
-    setNoPick(drop === null);
-    if (drop !== null) setExcluded((prev) => new Set([...prev, ...drop]));
+    if (drop === null) return setPickNote("沒有放得進上限的單據");
+    if (drop.length === excluded.size && drop.every((id) => excluded.has(id))) {
+      return setPickNote("現在就是最接近的組合");
+    }
+    setPickNote(null);
+    setBeforePick(excluded);
+    setExcluded(new Set(drop));
+  }
+
+  function cancelPick() {
+    if (beforePick !== null) setExcluded(beforePick);
+    setBeforePick(null);
   }
 
   function toggle(id: string, checked: boolean) {
+    setPickNote(null);
     setExcluded((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
@@ -185,7 +206,7 @@ export function DayCard({
           自動挑到接近上限
         </button>
       ) : null}
-      {noPick ? <p className="error-text">沒有放得進上限的單據</p> : null}
+      {pickNote ? <p className="small" role="status">{pickNote}</p> : null}
 
       <ul className="day-rows">
         {rows.map((r) => {
@@ -227,7 +248,16 @@ export function DayCard({
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.saved && !dirty ? <p className="ok-text">已儲存</p> : null}
 
-      {editable ? (
+      {beforePick !== null ? (
+        <div className="grid-2">
+          <button type="button" className="btn" onClick={cancelPick} disabled={pending}>
+            取消
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            {pending ? "儲存中…" : "確認"}
+          </button>
+        </div>
+      ) : editable ? (
         <button type="submit" className="btn btn-block" disabled={pending || !dirty}>
           {pending ? (
             <>
