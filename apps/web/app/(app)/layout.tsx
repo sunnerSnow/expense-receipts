@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const items: NavItem[] = [
     { href: "/receipts", label: "單據" },
-    { href: "/receipts/daily", label: "明細" },
+    { href: "/receipts/daily", label: "當日" },
     { href: "/exports", label: "匯出" },
   ];
 

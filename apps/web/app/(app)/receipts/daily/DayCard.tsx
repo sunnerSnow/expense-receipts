@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
+  BATCH_ACTION_MAX,
   amountToCents,
   formatAmount,
   formatCurrencyCents,
@@ -11,7 +12,13 @@ import {
   summarizeDailySpend,
   toUsdCents,
   type DayRates,
+  type ReceiptLineItem,
 } from "@expense-receipts/core";
+import { shortDate, weekdayOf } from "@/lib/day-label";
+import { readDayDraft, writeDayDraft } from "@/lib/drafts";
+import { receiptHref } from "@/lib/return-path";
+import { PeekAllButton, ReceiptPeek, canPeek, withId } from "../../../_components/ReceiptItems";
+import { runBatch, type BatchState } from "../review/actions";
 import { saveDayExclusions, type DayActionState } from "./actions";
 
 export interface DayRow {
@@ -28,13 +35,16 @@ export interface DayRow {
   statusLabel: string;
   statusChip: string;
   category: string;
-}
-
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-
-/** `YYYY-MM-DD` 是星期幾。用 UTC 解析再用 UTC 讀,不受瀏覽器時區影響(伺服器與瀏覽器算出來要一樣) */
-function weekdayOf(date: string): string {
-  return WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? "";
+  /** 待確認 */
+  pending: boolean;
+  /** 待確認、但還不能入帳的原因 */
+  blocker: string | null;
+  /** 同一天同店同金額,可能是同一張拍了兩次 */
+  duplicate: boolean;
+  /** 辨識後要人核對的幾點 */
+  warnings: string[];
+  hasImage: boolean;
+  lineItems: ReceiptLineItem[];
 }
 
 /**
@@ -43,13 +53,15 @@ function weekdayOf(date: string): string {
  *
  * 勾選是這個元件自己的狀態;合計、是否超過都是在 render 時從勾選算出來的
  * (計算規則在 core 的 `summarizeDailySpend`,跟伺服器用的是同一個函式)。
- * 存檔才會寫進資料庫。
+ * 存檔才會寫進資料庫;還沒存的記在 `lib/drafts`,點進單據再回來還在。
  */
 export function DayCard({
   date,
   rows,
   limitCents,
   rates,
+  back,
+  single = false,
 }: {
   date: string;
   rows: DayRow[];
@@ -57,22 +69,39 @@ export function DayCard({
   limitCents: number | null;
   /** 這一天的匯率(1 美金 = 多少) */
   rates: DayRates;
+  /** 目前這一頁的網址,點進單據後才回得來 */
+  back: string;
+  /** 整頁只看這一天:日期已經是頁面標題,卡片裡不再寫一次 */
+  single?: boolean;
 }) {
   const [excluded, setExcluded] = useState(
-    () => new Set(rows.filter((r) => r.excluded).map((r) => r.id)),
+() => {
+    const changed = readDayDraft(date)?.changed;
+    const isOff = (r: DayRow) => (r.locked ? r.excluded : (changed?.get(r.id) ?? r.excluded));
+    return new Set(rows.filter(isOff).map((r) => r.id));
+  },
   );
   /** 自動挑選還沒確認時,放使用者原本的勾選;按取消就回到這裡 */
-  const [beforePick, setBeforePick] = useState<Set<string> | null>(null);
+  const [beforePick, setBeforePick] = useState<ReadonlySet<string> | null>(
+    () => readDayDraft(date)?.beforePick ?? null,
+  );
   const [pickNote, setPickNote] = useState<string | null>(null);
   const [state, action, pending] = useActionState(
     async (prev: DayActionState, data: FormData) => {
       const result = await saveDayExclusions(prev, data);
       // 存失敗時還要能取消,所以成功才清掉
-      if (!result.error) setBeforePick(null);
+      if (!result.error) {
+        setBeforePick(null);
+        writeDayDraft(date, null);
+      }
       return result;
     },
     {} as DayActionState,
   );
+
+  const [confirmState, confirmAction, confirming] = useActionState(runBatch, {} as BatchState);
+  /** 展開看品項的單據 */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 
   const [day] = summarizeDailySpend(
     rows.map((r) => ({
@@ -96,6 +125,12 @@ export function DayCard({
   const overOriginal = day?.overByCurrency ?? [];
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
+  // 要留下、也可以入帳的;勾選存好了才給按,不然看到的跟存的不一樣
+  const ready = rows
+    .filter((r) => r.pending && !r.excluded && r.blocker === null)
+    .slice(0, BATCH_ACTION_MAX);
+  const doubtful = ready.filter((r) => r.duplicate).length;
+  const unchecked = ready.filter((r) => r.warnings.length > 0).length;
   const editable = rows.some((r) => !r.locked);
   const canPick = limitCents !== null && beforePick === null && rows.filter((r) => !r.locked).length > 1;
 
@@ -108,6 +143,24 @@ export function DayCard({
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     startTransition(() => action(data));
+  }
+
+  function change(next: ReadonlySet<string>, before: ReadonlySet<string> | null) {
+    setExcluded(new Set(next));
+    setBeforePick(before);
+    writeDayDraft(date, {
+      changed: new Map(
+        rows.filter((r) => next.has(r.id) !== r.excluded).map((r) => [r.id, next.has(r.id)]),
+      ),
+      beforePick: before,
+    });
+  }
+
+  function confirmDay() {
+    const data = new FormData();
+    data.set("intent", "confirm-day");
+    for (const r of ready) data.append("id", r.id);
+    startTransition(() => confirmAction(data));
   }
 
   /** 只是預覽,按「確認」才算數 */
@@ -123,34 +176,31 @@ export function DayCard({
       return setPickNote("現在就是最接近的組合");
     }
     setPickNote(null);
-    setBeforePick(excluded);
-    setExcluded(new Set(drop));
+    change(new Set(drop), excluded);
   }
 
   function cancelPick() {
-    if (beforePick !== null) setExcluded(beforePick);
-    setBeforePick(null);
+    if (beforePick !== null) change(beforePick, null);
   }
 
   function toggle(id: string, checked: boolean) {
     setPickNote(null);
-    setExcluded((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    change(withId(excluded, id, checked), beforePick);
   }
 
   return (
-    <form onSubmit={submit} className="card day-card" id={`d-${date}`} data-over={isOver}>
-      <div className="row-between">
-        <h2 className="tnum">
-          {date.slice(5).replace("-", "/")}
-          <span className="day-weekday">週{weekdayOf(date)}</span>
-        </h2>
-        {isOver ? <span className="chip chip-danger">超過上限</span> : null}
-      </div>
+    <form onSubmit={submit} className="card day-card day-anchor" id={`d-${date}`} data-over={isOver}>
+      {single ? null : (
+        <div className="row-between">
+          <h2 className="tnum">
+            <Link href={`/receipts/daily?from=${date}&to=${date}`} className="link-tap">
+              {shortDate(date)}
+              <span className="day-weekday">週{weekdayOf(date)}</span>
+            </Link>
+          </h2>
+          {isOver ? <span className="chip chip-danger">超過上限</span> : null}
+        </div>
+      )}
 
       {/* 跟上限比的是美金合計;原幣與用的匯率列在下面,對得回單據上的數字 */}
       <div className="day-currency">
@@ -201,11 +251,18 @@ export function DayCard({
         </p>
       ) : null}
 
-      {canPick ? (
-        <button type="button" className="btn btn-sm" onClick={autoPick} disabled={pending}>
-          自動挑到接近上限
-        </button>
-      ) : null}
+      <div className="row">
+        <PeekAllButton
+          ids={rows.filter(canPeek).map((r) => r.id)}
+          opened={opened}
+          onChange={setOpened}
+        />
+        {canPick ? (
+          <button type="button" className="btn btn-sm" onClick={autoPick} disabled={pending}>
+            自動挑到接近上限
+          </button>
+        ) : null}
+      </div>
       {pickNote ? <p className="small" role="status">{pickNote}</p> : null}
 
       <ul className="day-rows">
@@ -214,7 +271,7 @@ export function DayCard({
           const code = normalizeCurrency(r.currency);
           const usd = code === "USD" ? null : toUsdCents(amountToCents(r.amount), code, rates);
           return (
-            <li key={r.id} className="day-row" data-off={off}>
+            <li key={r.id} id={`r-${r.id}`} className="day-row" data-off={off}>
               {r.locked ? null : <input type="hidden" name="id" value={r.id} />}
               <label className="day-check">
                 <input
@@ -227,11 +284,12 @@ export function DayCard({
                 />
                 <span>不列入</span>
               </label>
-              <Link href={`/receipts/${r.id}`} className="day-row-main">
+              <Link href={receiptHref(r.id, back)} className="day-row-main">
                 <span className="item-title">{r.title}</span>
                 <span className="item-meta">
                   <span className={r.statusChip}>{r.statusLabel}</span>
                   <span className="chip">{r.category}</span>
+                  {r.duplicate ? <span className="chip chip-danger">疑似重複</span> : null}
                 </span>
               </Link>
               <span className="item-amount">
@@ -240,6 +298,25 @@ export function DayCard({
                   <span className="item-usd">約 {formatCurrencyCents(usd, "USD")}</span>
                 ) : null}
               </span>
+              <div className="review-extra small">
+                {r.blocker !== null ? <p className="error-text">{r.blocker}</p> : null}
+                {r.pending && r.warnings.length > 0 ? (
+                  <ul className="review-warnings">
+                    {r.warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <ReceiptPeek
+                  id={r.id}
+                  title={r.title}
+                  items={r.lineItems}
+                  currency={r.currency}
+                  hasImage={r.hasImage}
+                  open={opened.has(r.id)}
+                  onOpenChange={(id, on) => setOpened((prev) => withId(prev, id, on))}
+                />
+              </div>
             </li>
           );
         })}
@@ -247,6 +324,8 @@ export function DayCard({
 
       {state.error ? <p className="error-text">{state.error}</p> : null}
       {state.saved && !dirty ? <p className="ok-text">已儲存</p> : null}
+      {confirmState.done && !dirty ? <p className="ok-text" role="status">{confirmState.done}</p> : null}
+      {confirmState.error && !dirty ? <p className="error-text" role="alert">{confirmState.error}</p> : null}
 
       {beforePick !== null ? (
         <div className="grid-2">
@@ -257,6 +336,14 @@ export function DayCard({
             {pending ? "儲存中…" : "確認"}
           </button>
         </div>
+      ) : ready.length > 0 && !dirty ? (
+        <>
+          {doubtful > 0 ? <p className="small">其中 {doubtful} 張疑似重複</p> : null}
+          {unchecked > 0 ? <p className="small">其中 {unchecked} 張有提示要核對</p> : null}
+          <button type="button" className="btn btn-primary btn-block" onClick={confirmDay} disabled={confirming}>
+            {confirming ? "確認中…" : `確認入帳(${ready.length})`}
+          </button>
+        </>
       ) : editable ? (
         <button type="submit" className="btn btn-block" disabled={pending || !dirty}>
           {pending ? (

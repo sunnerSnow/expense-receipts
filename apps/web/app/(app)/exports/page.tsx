@@ -196,7 +196,7 @@ export default async function ExportsPage({
           <p className="small muted">這段期間沒有可匯出的單據</p>
         )}
         <Link href={`/receipts/daily?${rangeQuery(range)}`} className="btn btn-sm">
-          看這段的每日明細
+          看每天的單據
         </Link>
       </section>
 

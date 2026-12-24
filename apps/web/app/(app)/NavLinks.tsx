@@ -26,7 +26,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
           子頁面也算在同一區(/receipts/123 屬於「單據」)。
           兩個例外:
           - 上傳頁在導覽列有自己的按鈕,不該讓「單據」也亮起來
-          - 有更貼近的項目時讓給它:/receipts/daily 是「明細」,不是「單據」
+          - 有更貼近的項目時讓給它:/receipts/daily 是「當日」,不是「單據」
         */
         const closerItemMatches = items.some(
           (other) => other.href.length > item.href.length && matches(other.href),

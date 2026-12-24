@@ -1488,8 +1488,38 @@ main > .chip {
 }
 
 /* 從提醒的連結跳過來時,別被黏在上面的導覽帶蓋住 */
-.day-card {
+.day-anchor,
+.day-row {
   scroll-margin-top: 4.5rem;
+}
+
+/* 當日報帳的標題列:中間是這一天,兩邊是前後有單據的日子 */
+.day-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 三個都指定欄與列:少了前一天或後一天時,其他的位置不會跟著跑 */
+.day-nav h1 {
+  grid-area: 1 / 2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.day-nav .btn {
+  padding-inline: 0.75rem;
+}
+
+.day-nav .day-prev {
+  grid-area: 1 / 1;
+  justify-self: start;
+}
+
+.day-nav .day-next {
+  grid-area: 1 / 3;
+  justify-self: end;
 }
 
 /* 一天裡每個幣別一段(合計 + 進度條);段與段之間留一點距離 */
@@ -1672,6 +1702,10 @@ main > .chip {
 /* 提示與照片放在整列下面,對齊勾選框右邊 */
 .review-extra {
   grid-column: 2 / -1;
+}
+
+.peek-photo {
+  margin-top: 0.8rem;
 }
 
 .review-extra:empty {

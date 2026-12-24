@@ -2,15 +2,15 @@ import Link from "next/link";
 import { formatCurrencyCents, type DailySpend } from "@expense-receipts/core";
 
 /**
- * 超過當日上限的日子,一天一顆標籤(「09/06 超出 USD 12.50(約 THB 425.00)」;匯率在每日明細看),
- * 點下去到每日明細的那一天。單據列表、每日明細、匯出頁共用。
+ * 超過當日上限的日子,一天一顆標籤(「09/06 超出 USD 12.50(約 THB 425.00)」;匯率在當日報帳看),
+ * 點下去到那一天。當日報帳(看一段期間時)與匯出頁共用。
  */
 export function OverLimitChips({
   days,
   hrefFor,
 }: {
   days: DailySpend[];
-  /** 那一天在每日明細的連結 */
+  /** 那一天的連結 */
   hrefFor: (date: string) => string;
 }) {
   return (

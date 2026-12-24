@@ -1,13 +1,13 @@
 "use client";
 
 import { Mascot } from "../../../_components/Mascot";
+import { LineItemsTable } from "../../../_components/ReceiptItems";
 import { useActionState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   DOC_TYPE_GROUPS,
   docTypeGroup,
-  formatAmount,
   type Deductibility,
   type ReceiptDocType,
   type ReceiptLineItem,
@@ -23,6 +23,8 @@ import {
   STATUS_CHIP,
   STATUS_LABELS,
 } from "@/lib/labels";
+import { forgetReviewPick, settleDayDraft } from "@/lib/drafts";
+import { backLabel, backToReceipt } from "@/lib/return-path";
 import {
   confirmReceipt,
   deleteReceipt,
@@ -65,16 +67,32 @@ export type ReceiptView = {
 };
 
 
-export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; categories: Category[] }) {
+export function ReceiptDetail({
+  receipt,
+  categories,
+  back,
+}: {
+  receipt: ReceiptView;
+  categories: Category[];
+  /** 從哪一頁點進來的(含日期、篩選);直接開或剛上傳完是 null */
+  back: string | null;
+}) {
+  const router = useRouter();
   const [editState, editAction, editing] = useActionState(updateReceipt, {} as ActionState);
-  const [confirmState, confirmAction, confirming] = useActionState(confirmReceipt, {} as ActionState);
+  const [confirmState, confirmAction, confirming] = useActionState(
+    async (prev: ActionState, data: FormData) => {
+      const result = await confirmReceipt(prev, data);
+      if (result.goTo) router.replace(result.goTo);
+      return result;
+    },
+    {} as ActionState,
+  );
   const [deleteState, deleteAction, deleting] = useActionState(deleteReceipt, {} as ActionState);
   const [retryState, retryAction, retrying] = useActionState(retryRecognition, {} as ActionState);
   const [includeState, includeAction, including] = useActionState(
     setReportInclusion,
     {} as ActionState,
   );
-  const router = useRouter();
 
   const recognizing = receipt.recognitionStatus === "queued";
   // AI 單據在辨識出結果之前,類型欄位只是建單時的預設值
@@ -97,9 +115,11 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
     canRetry &&
     ((recognizing && receipt.recognitionStale) ||
       (receipt.recognitionStatus === "failed" && Boolean(receipt.recognitionError)));
+  const backField = back ? <input type="hidden" name="back" value={back} /> : null;
   const retryForm = (
-    <form action={retryAction}>
+    <form action={retryAction} onSubmit={() => forgetReviewPick(receipt.id)}>
       <input type="hidden" name="id" value={receipt.id} />
+      {backField}
       <button type="submit" className="btn btn-sm" disabled={retrying}>
         {retrying ? "處理中…" : "重新辨識"}
       </button>
@@ -121,8 +141,8 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
     <>
       <div className="stack-sm">
         <p className="small">
-          <Link href="/receipts" className="link-tap">
-            ← 回列表
+          <Link href={back ? backToReceipt(back, receipt.id) : "/receipts"} className="link-tap">
+            {backLabel(back)}
           </Link>
         </p>
         <div className="row-between">
@@ -205,30 +225,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
       {receipt.lineItems.length > 0 ? (
         <section className="card">
           <h2>品項明細</h2>
-          <div className="table-wrap">
-            <table className="table">
-              <tbody>
-                {receipt.lineItems.map((item, i) => (
-                  // 同一張單據可能有兩列一模一樣的品項,只能用位置當 key(清單不會重排)
-                  <tr key={i}>
-                    <td>
-                      {item.name}
-                      {item.translation ? <span className="item-translation">{item.translation}</span> : null}
-                      {item.nonMeal ? <span className="chip chip-warn">非伙食</span> : null}
-                    </td>
-                    <td className="num">
-                      {/* 折扣列是負數;formatAmount 只處理正數,負號自己加 */}
-                      {item.amount === null
-                        ? "—"
-                        : item.amount.startsWith("-")
-                          ? `−${formatAmount(item.amount.slice(1), receipt.currency)}`
-                          : formatAmount(item.amount, receipt.currency)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <LineItemsTable items={receipt.lineItems} currency={receipt.currency} />
         </section>
       ) : null}
 
@@ -241,6 +238,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
       ) : (
         <form action={editAction} className="card">
           <input type="hidden" name="id" value={receipt.id} />
+          {backField}
           <h2>核對欄位</h2>
 
           <div className="grid-2">
@@ -391,8 +389,16 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
 
         {/* 已匯出的不可改(鐵律 5);不列入的單據不會被匯出,所以這裡不會出現「已匯出又想排除」 */}
         {receipt.status !== "exported" ? (
-          <form action={includeAction}>
+          <form
+            action={includeAction}
+            onSubmit={() => {
+              if (receipt.invoiceDate) {
+                settleDayDraft(receipt.invoiceDate, receipt.id, !receipt.excludedFromReport);
+              }
+            }}
+          >
             <input type="hidden" name="id" value={receipt.id} />
+            {backField}
             <input type="hidden" name="excluded" value={receipt.excludedFromReport ? "false" : "true"} />
             <button type="submit" className="btn btn-sm" disabled={including}>
               {including ? "處理中…" : receipt.excludedFromReport ? "改回列入報帳" : "不列入報帳"}
@@ -403,6 +409,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
         {!readOnly ? (
           <form action={deleteAction}>
             <input type="hidden" name="id" value={receipt.id} />
+            {backField}
             <button type="submit" className="btn btn-sm btn-danger" disabled={deleting}>
               {deleting ? "刪除中…" : "刪除"}
             </button>
@@ -424,6 +431,7 @@ export function ReceiptDetail({ receipt, categories }: { receipt: ReceiptView; c
           <div className="actions-bar-inner">
             <form action={confirmAction}>
               <input type="hidden" name="id" value={receipt.id} />
+              {backField}
               <button type="submit" className="btn btn-primary btn-block" disabled={confirming}>
                 {confirming ? (
                   <>

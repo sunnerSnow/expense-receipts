@@ -6,28 +6,52 @@ import { useRouter } from "next/navigation";
 import {
   BATCH_ACTION_MAX,
   formatAmount,
+  type ReceiptLineItem,
   type ReviewDay,
   type ReviewItem,
   type ReviewReceipt,
   type ReviewShop,
 } from "@expense-receipts/core";
+import { PeekAllButton, ReceiptPeek, canPeek, withId } from "../../../_components/ReceiptItems";
 import { STATUS_LABELS, sellerTitle } from "@/lib/labels";
+import { readReviewPicks, writeReviewPicks } from "@/lib/drafts";
+import { receiptHref } from "@/lib/return-path";
 import { runBatch, type BatchState } from "./actions";
 
 export interface ReviewRow extends ReviewReceipt {
   recognitionError: string | null;
   categoryName: string | null;
   hasImage: boolean;
+  lineItems: ReceiptLineItem[];
   /** 辨識中而且還沒逾時 */
   isRecognizing: boolean;
 }
+
+const BACK = "/receipts/review";
 
 type Intent = "confirm" | "delete" | "exclude" | "retry" | "rename";
 
 export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(runBatch, {} as BatchState);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  // 點進單據再回來,勾選要還在;離開時才開始重新辨識的不算,內容還沒有人看過
+  const [picked, setPickedState] = useState<ReadonlySet<string>>(() => {
+    const saved = readReviewPicks();
+    if (saved.size === 0) return saved;
+    return new Set(
+      days
+        .flatMap((d) => d.shops.flatMap((s) => s.items))
+        .filter((i) => saved.has(i.receipt.id) && !i.receipt.isRecognizing)
+        .map((i) => i.receipt.id),
+    );
+  });
+  function setPicked(next: ReadonlySet<string>) {
+    setPickedState(next);
+    writeReviewPicks(next);
+  }
+  /** 展開看品項的單據 */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const openOne = (id: string, on: boolean) => setOpened((prev) => withId(prev, id, on));
   /** 按了要再確認一次的動作,等人確認 */
   const [ask, setAsk] = useState<"delete" | "retry" | null>(null);
   /** 按了「統一店名」、等人確認的那一間(用第一張單據的 id 認) */
@@ -57,12 +81,7 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
   }
 
   function toggle(id: string, on: boolean) {
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+    setPicked(withId(picked, id, on));
     setAsk(null);
   }
 
@@ -118,8 +137,15 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
       </section>
 
       {days.map((day) => (
-        <section key={day.date ?? "none"} className="card">
-          <h2 className="tnum">{day.date ?? "還沒有日期"}</h2>
+        <section key={day.date ?? "none"} id={`d-${day.date ?? "none"}`} className="card day-anchor">
+          <div className="row-between">
+            <h2 className="tnum">{day.date ?? "還沒有日期"}</h2>
+            <PeekAllButton
+              ids={day.shops.flatMap((s) => s.items).filter((i) => canPeek(i.receipt)).map((i) => i.receipt.id)}
+              opened={opened}
+              onChange={setOpened}
+            />
+          </div>
           {day.shops.map((shop) => (
             <div
               key={shop.items[0]?.receipt.id}
@@ -173,6 +199,8 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
                     disabled={item.receipt.isRecognizing}
                     checked={picked.has(item.receipt.id)}
                     onToggle={toggle}
+                    open={opened.has(item.receipt.id)}
+                    onOpenChange={openOne}
                   />
                 ))}
               </ul>
@@ -185,7 +213,7 @@ export function ReviewList({ days }: { days: ReviewDay<ReviewRow>[] }) {
                       {i > 0 ? "、" : ""}
                       {/* 統一店名會一起改到這些,要看得到原本叫什麼 */}
                       {shop.hasNameVariants ? `${sellerTitle(r, "(沒有店名)")} ` : ""}
-                      <Link href={`/receipts/${r.id}`}>{formatAmount(r.amount, r.currency)}</Link>(
+                      <Link href={receiptHref(r.id, BACK)}>{formatAmount(r.amount, r.currency)}</Link>(
                       {r.excludedFromReport ? "不列入報帳" : STATUS_LABELS[r.status]})
                     </span>
                   ))}
@@ -254,18 +282,22 @@ function ReviewRowView({
   disabled,
   checked,
   onToggle,
+  open,
+  onOpenChange,
 }: {
   item: ReviewItem<ReviewRow>;
   showName: boolean;
   disabled: boolean;
   checked: boolean;
   onToggle: (id: string, on: boolean) => void;
+  open: boolean;
+  onOpenChange: (id: string, open: boolean) => void;
 }) {
   const r = item.receipt;
   const isFailed = r.recognitionStatus === "failed";
   const title = sellerTitle(r, "(沒有店名)");
   return (
-    <li className="day-row">
+    <li className="day-row" id={`r-${r.id}`}>
       <label className="day-check">
         <input
           type="checkbox"
@@ -275,7 +307,7 @@ function ReviewRowView({
           aria-label={`選取 ${title} ${r.amount}`}
         />
       </label>
-      <Link href={`/receipts/${r.id}`} className="day-row-main">
+      <Link href={receiptHref(r.id, BACK)} className="day-row-main">
         {showName ? <span className="item-title">{title}</span> : null}
         <span className="item-meta">
           {r.isRecognizing ? (
@@ -301,13 +333,15 @@ function ReviewRowView({
             ))}
           </ul>
         ) : null}
-        {r.hasImage ? (
-          <details>
-            <summary>看照片</summary>
-            {/* 收合時瀏覽器不會載入 lazy 的圖,幾十張大照片才不會一次全抓 */}
-            <img className="receipt-image" src={`/receipts/${r.id}/image`} alt={`${title} 的單據照片`} loading="lazy" />
-          </details>
-        ) : null}
+        <ReceiptPeek
+          id={r.id}
+          title={title}
+          items={r.lineItems}
+          currency={r.currency}
+          hasImage={r.hasImage}
+          open={open}
+          onOpenChange={onOpenChange}
+        />
       </div>
     </li>
   );

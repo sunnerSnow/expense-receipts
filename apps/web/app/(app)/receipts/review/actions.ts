@@ -1,12 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, gt, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
 import {
   BATCH_ACTION_MAX,
   RECOGNITION_STALE_AFTER_MS,
   confirmBlocker,
+  dayConfirmBlocker,
   isRecognitionStale,
   isUploadId,
 } from "@expense-receipts/core";
@@ -45,6 +46,8 @@ export async function runBatch(_prev: BatchState, formData: FormData): Promise<B
   switch (formData.get("intent")) {
     case "confirm":
       return confirmMany(ids);
+    case "confirm-day":
+      return confirmMany(ids, true);
     case "delete":
       return deleteMany(ids);
     case "exclude":
@@ -58,20 +61,24 @@ export async function runBatch(_prev: BatchState, formData: FormData): Promise<B
   }
 }
 
-async function confirmMany(ids: string[]): Promise<BatchState> {
+/** @param wholeDay 從當日報帳整天一起確認:還沒有人看過的辨識失敗、標成不列入的都不收 */
+async function confirmMany(ids: string[], wholeDay = false): Promise<BatchState> {
   const db = getDb();
   const rows = await db
     .select({
       id: receipts.id,
       status: receipts.status,
       recognitionStatus: receipts.recognitionStatus,
+      recognitionError: receipts.recognitionError,
       invoiceDate: receipts.invoiceDate,
       amount: receipts.amount,
     })
     .from(receipts)
     .where(inArray(receipts.id, ids));
 
-  const ready = rows.filter((r) => confirmBlocker(r) === null).map((r) => r.id);
+  const ready = rows
+    .filter((r) => (wholeDay ? dayConfirmBlocker(r) : confirmBlocker(r)) === null)
+    .map((r) => r.id);
   // 條件在 UPDATE 再帶一次:檢查完到這裡之間,別人可能按了重新辨識或已經確認
   const updated =
     ready.length === 0
@@ -86,6 +93,12 @@ async function confirmMany(ids: string[]): Promise<BatchState> {
               ne(receipts.recognitionStatus, "queued"),
               isNotNull(receipts.invoiceDate),
               gt(receipts.amount, "0"),
+              ...(wholeDay
+                ? [
+                    eq(receipts.excludedFromReport, false),
+                    or(ne(receipts.recognitionStatus, "failed"), isNull(receipts.recognitionError)),
+                  ]
+                : []),
             ),
           )
           .returning({ id: receipts.id });
@@ -94,7 +107,7 @@ async function confirmMany(ids: string[]): Promise<BatchState> {
   const skipped = ids.length - updated.length;
   return {
     done: updated.length > 0 ? `已確認入帳 ${updated.length} 張` : undefined,
-    error: skipped > 0 ? `${skipped} 張沒有確認:缺日期或金額、還在辨識,或已經處理過` : undefined,
+    error: skipped > 0 ? `${skipped} 張沒有確認:缺日期或金額、還在辨識或辨識失敗,或已經處理過` : undefined,
   };
 }
 

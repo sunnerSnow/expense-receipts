@@ -42,6 +42,7 @@ export default async function ReviewPage() {
       recognitionWarnings: receipts.recognitionWarnings,
       excludedFromReport: receipts.excludedFromReport,
       imagePath: receipts.imagePath,
+      lineItems: receipts.lineItems,
       updatedAt: receipts.updatedAt,
       categoryName: categories.name,
     })
@@ -54,6 +55,7 @@ export default async function ReviewPage() {
   const days = buildReviewDays(
     rows.map(({ imagePath, updatedAt, ...r }) => ({
       ...r,
+      lineItems: (r.lineItems ?? []).map((i) => ({ ...i, translation: i.translation ?? null })),
       recognitionWarnings: reviewWarnings(r.recognitionWarnings),
       hasImage: imagePath !== null,
       isRecognizing: r.recognitionStatus === "queued" && !isRecognitionStale(updatedAt, now),

@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
 import { receipts } from "@expense-receipts/db";
@@ -22,9 +22,11 @@ import { getDb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
 import { createAiReceiptRecord, receiptExists, startRecognition } from "@/lib/receipt-intake";
+import { backToDay, backToReceipt, isReviewPath, readBack, receiptHref } from "@/lib/return-path";
 import { getStores } from "@/lib/storage";
 
-export type ActionState = { error?: string };
+/** `goTo`:處理完要去的頁面。由畫面自己換頁 —— server action 的轉址會丟掉 `#` 後面的位置 */
+export type ActionState = { error?: string; goTo?: string };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -186,7 +188,13 @@ export async function retryRecognition(
   startRecognition(id);
 
   revalidatePath(`/receipts/${id}`);
-  redirect(`/receipts/${id}`);
+  stayOnReceipt(id, formData);
+}
+
+/** 存檔後留在同一頁。用 replace:按瀏覽器的上一頁要回到原本的清單,不是同一張單據 */
+function stayOnReceipt(id: string, formData: FormData): never {
+  const back = readBack(formData.get("back"));
+  redirect(back ? receiptHref(id, back) : `/receipts/${id}`, RedirectType.replace);
 }
 
 async function loadReceipt(id: string) {
@@ -256,7 +264,7 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
     .where(eq(receipts.id, id));
 
   revalidatePath(`/receipts/${id}`);
-  redirect(`/receipts/${id}`);
+  stayOnReceipt(id, formData);
 }
 
 /** 待確認 → 已確認(能不能確認由 core 的 confirmBlocker 判斷) */
@@ -275,7 +283,12 @@ export async function confirmReceipt(_prev: ActionState, formData: FormData): Pr
 
   revalidatePath(`/receipts/${id}`);
   revalidatePath("/receipts");
-  // 確認完直接回上傳頁:報帳是一張接一張拍,下一步幾乎都是再傳一張
+  // 從清單點進來的回到原本那一頁(日期、篩選都還在);確認完的不會留在待審核,所以停在那一天
+  const back = readBack(formData.get("back"));
+  if (back) {
+    return { goTo: isReviewPath(back) ? backToDay(back, rec.invoiceDate) : backToReceipt(back, id) };
+  }
+  // 剛上傳完的回上傳頁:報帳是一張接一張拍,下一步幾乎都是再傳一張
   redirect("/receipts/new?confirmed=1");
 }
 
@@ -289,7 +302,7 @@ export async function deleteReceipt(_prev: ActionState, formData: FormData): Pro
 
   await getDb().delete(receipts).where(eq(receipts.id, id));
   revalidatePath("/receipts");
-  redirect("/receipts");
+  redirect(readBack(formData.get("back")) ?? "/receipts", RedirectType.replace);
 }
 
 /**
@@ -318,5 +331,5 @@ export async function setReportInclusion(
   revalidatePath(`/receipts/${id}`);
   revalidatePath("/receipts");
   revalidatePath("/exports");
-  redirect(`/receipts/${id}`);
+  stayOnReceipt(id, formData);
 }

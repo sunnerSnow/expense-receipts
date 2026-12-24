@@ -27,7 +27,7 @@ export type RequestedRange =
  * 從網址參數讀出使用者要看的日期區間。
  *
  * 認兩種寫法:`?from=2026-11-20&to=2026-12-03`(區間;只給一邊就是那一天),
- * 以及 `?month=2026-12`(單據列表連過來時用)。檢查規則在 core 的 `parseDateRange`。
+ * 以及 `?month=2026-12`(整個月)。檢查規則在 core 的 `parseDateRange`。
  */
 export function readRequestedRange(sp: {
   from?: string;

@@ -153,6 +153,25 @@ export function confirmBlocker(receipt: {
 }
 
 /**
+ * 能不能在當日報帳「整天一起確認入帳」;可以回 null,不行回原因。
+ *
+ * 比 `confirmBlocker` 多擋一種:辨識失敗、還沒有人接手的。它可能還留著上一次的內容,
+ * 要點進去看過(人改過之後失敗訊息會清掉)。待審核頁是一張一張勾的,不受這條限制。
+ */
+export function dayConfirmBlocker(
+  receipt: Parameters<typeof confirmBlocker>[0] & { recognitionError: string | null },
+): string | null {
+  if (
+    receipt.status === "pending_review" &&
+    receipt.recognitionStatus === "failed" &&
+    receipt.recognitionError
+  ) {
+    return `辨識失敗,請點進去核對:${receipt.recognitionError}`;
+  }
+  return confirmBlocker(receipt);
+}
+
+/**
  * 「不列入報帳」:單據與影像都留著,但不算進統計,匯出也不帶走。
  *
  * 用途:拍了才發現是私人消費、公司不給報的項目,或同一筆消費的第二張憑證。

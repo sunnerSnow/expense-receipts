@@ -10,13 +10,9 @@ import {
   type DateRange,
   type DateRangeDraft,
 } from "@expense-receipts/core";
+import { shortDate } from "@/lib/day-label";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-
-/** `2026-12-03` → `12/03` */
-function shortDate(date: string): string {
-  return date.slice(5).replace("-", "/");
-}
 
 /** 這一天在選取裡的位置,決定月曆格子的樣子 */
 function dayState(day: string, draft: DateRangeDraft): "single" | "start" | "end" | "in" | undefined {

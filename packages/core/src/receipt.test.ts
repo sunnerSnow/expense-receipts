@@ -4,6 +4,7 @@ import {
   canChangeReportInclusion,
   canTransitionStatus,
   confirmBlocker,
+  dayConfirmBlocker,
   isExportable,
   docTypeForGroup,
   docTypeGroup,
@@ -157,5 +158,38 @@ describe("confirmBlocker", () => {
     expect(confirmBlocker({ ...ok, amount: "0.00" })).toContain("金額");
     expect(confirmBlocker({ ...ok, status: "confirmed" })).not.toBeNull();
     expect(confirmBlocker({ ...ok, status: "exported" })).not.toBeNull();
+  });
+});
+
+describe("dayConfirmBlocker", () => {
+  const ready = {
+    status: "pending_review",
+    recognitionStatus: "succeeded",
+    recognitionError: null,
+    invoiceDate: "2026-12-10",
+    amount: "8.00",
+  } as const;
+
+  it("辨識失敗、還沒有人接手的不能整天一起確認", () => {
+    const failed = { ...ready, recognitionStatus: "failed", recognitionError: "AI 忙線" } as const;
+    expect(dayConfirmBlocker(failed)).toContain("AI 忙線");
+    expect(confirmBlocker(failed)).toBeNull();
+  });
+
+  it("人改過之後(失敗訊息清掉)就可以", () => {
+    expect(dayConfirmBlocker({ ...ready, recognitionStatus: "failed" })).toBeNull();
+  });
+
+  it("其他情況跟 confirmBlocker 一樣", () => {
+    expect(dayConfirmBlocker(ready)).toBeNull();
+    for (const r of [
+      { ...ready, invoiceDate: null },
+      { ...ready, amount: "0" },
+      { ...ready, status: "confirmed" as const },
+      { ...ready, recognitionStatus: "queued" as const },
+    ]) {
+      expect(dayConfirmBlocker(r)).toBe(confirmBlocker(r));
+      expect(dayConfirmBlocker(r)).not.toBeNull();
+    }
   });
 });

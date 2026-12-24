@@ -5,6 +5,7 @@ import { categories, receipts } from "@expense-receipts/db";
 import { isRecognitionStale, isUploadId, reviewWarnings } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { readBack } from "@/lib/return-path";
 import { ReceiptDetail } from "./ReceiptDetail";
 
 export const metadata: Metadata = { title: "單據明細" };
@@ -14,14 +15,17 @@ export const maxDuration = 300;
 
 export default async function ReceiptDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ back?: string | string[] }>;
 }) {
   // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
   await requireUser();
   const { id } = await params;
   // 不是 UUID 的網址直接當作找不到,不要送進資料庫變成 500
   if (!isUploadId(id)) notFound();
+  const back = readBack((await searchParams).back);
   const db = getDb();
 
   const [rows, cats] = await Promise.all([
@@ -38,6 +42,7 @@ export default async function ReceiptDetailPage({
   return (
     <ReceiptDetail
       categories={cats}
+      back={back}
       receipt={{
         id: rec.id,
         status: rec.status,
