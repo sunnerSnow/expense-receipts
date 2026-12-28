@@ -119,9 +119,9 @@ describe("buildExportRows", () => {
     expect(buildExportRows(list).rows.map((r) => r.receiptId)).toEqual(["b", "d", "c", "a", "e"]);
   });
 
-  it("影像檔名以流水號開頭,方便對照清單", () => {
+  it("影像檔名是流水號加月日,方便對照清單", () => {
     const b = buildExportRows([rec({ imagePath: "/uploads/x.png" })]);
-    expect(b.rows[0]?.imageFileName).toBe("001_AB12345678.png");
+    expect(b.rows[0]?.imageFileName).toBe("001_0710_AB12345678.png");
   });
 
   it("超過 999 張時流水號加寬,檔名排序仍與清單順序一致", () => {
@@ -138,13 +138,16 @@ describe("buildExportRows", () => {
       buildExportRows([rec({ invoiceNumber: null, sellerName: "7-11 忠孝門市" })])[
         "rows"
       ][0]?.imageFileName,
-    ).toBe("001_7-11_忠孝門市.jpg");
+    ).toBe("001_0710_7-11_忠孝門市.jpg");
+    expect(
+      buildExportRows([rec({ invoiceNumber: null, sellerName: null })]).rows[0]?.imageFileName,
+    ).toBe("001_0710_單據.jpg");
     expect(buildExportRows([rec({ imagePath: null })]).rows[0]?.imageFileName).toBe("");
   });
 
   it("檔名去掉路徑與非法字元", () => {
     const b = buildExportRows([rec({ invoiceNumber: null, sellerName: 'a/b\\c:d*e?f"g<h>i|j' })]);
-    expect(b.rows[0]?.imageFileName).toBe("001_abcdefghij.jpg");
+    expect(b.rows[0]?.imageFileName).toBe("001_0710_abcdefghij.jpg");
   });
 
   it("null 欄位轉空字串,未分類有預設文字", () => {

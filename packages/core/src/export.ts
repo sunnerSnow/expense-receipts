@@ -148,7 +148,9 @@ export function buildExportRows(
     const currency = (r.currency === "" ? "TWD" : r.currency).toUpperCase();
     totalsCents.set(currency, (totalsCents.get(currency) ?? 0) + amountToCents(r.amount));
 
-    const namePart = safeFileNamePart(r.invoiceNumber ?? r.sellerName ?? r.invoiceDate ?? "單據");
+    // 月日放在編號後面:照片依檔名排仍是清單的順序,又看得出是哪一天的
+    const datePart = r.invoiceDate ? `${r.invoiceDate.slice(5).replace("-", "")}_` : "";
+    const namePart = safeFileNamePart(r.invoiceNumber ?? r.sellerName ?? "單據");
 
     return {
       seq,
@@ -166,7 +168,7 @@ export function buildExportRows(
       categoryName: r.categoryName ?? "未分類",
       uploaderName: r.uploaderName ?? "",
       note: r.note ?? "",
-      imageFileName: r.imagePath ? `${seq}_${namePart}${extOf(r.imagePath)}` : "",
+      imageFileName: r.imagePath ? `${seq}_${datePart}${namePart}${extOf(r.imagePath)}` : "",
       receiptId: r.id,
       imagePath: r.imagePath,
     };
