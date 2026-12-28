@@ -126,12 +126,14 @@ export function DayCard({
   const overOriginal = day?.overByCurrency ?? [];
 
   const dirty = rows.some((r) => r.excluded !== excluded.has(r.id));
-  // 要留下、也可以入帳的;勾選存好了才給按,不然看到的跟存的不一樣
+  // 照目前的勾選算;真的能按要等勾選存好(canConfirm),不然看到的跟存的不一樣
   const ready = rows
-    .filter((r) => r.pending && !r.excluded && r.blocker === null)
+    .filter((r) => r.pending && !excluded.has(r.id) && r.blocker === null)
     .slice(0, BATCH_ACTION_MAX);
   const doubtful = ready.filter((r) => r.duplicate).length;
   const unchecked = ready.filter((r) => r.warnings.length > 0).length;
+  const canConfirm = !dirty && !pending && beforePick === null && ready.length > 0;
+  const needsSave = dirty && beforePick === null && ready.length > 0;
   const locked = rows.filter((r) => r.locked);
   const editable = locked.length < rows.length;
   const canPick = limitCents !== null && beforePick === null && rows.filter((r) => !r.locked).length > 1;
@@ -355,7 +357,7 @@ export function DayCard({
       {confirmState.error && !dirty ? <p className="error-text" role="alert">{confirmState.error}</p> : null}
 
       {beforePick !== null ? (
-        <div className="grid-2">
+        <div className="pick-actions">
           <button type="button" className="btn" onClick={cancelPick} disabled={pending}>
             取消
           </button>
@@ -363,14 +365,6 @@ export function DayCard({
             {pending ? "儲存中…" : "確認"}
           </button>
         </div>
-      ) : ready.length > 0 && !dirty ? (
-        <>
-          {doubtful > 0 ? <p className="small">其中 {doubtful} 張疑似重複</p> : null}
-          {unchecked > 0 ? <p className="small">其中 {unchecked} 張有提示要核對</p> : null}
-          <button type="button" className="btn btn-primary btn-block" onClick={confirmDay} disabled={confirming}>
-            {confirming ? "確認中…" : `確認入帳(${ready.length})`}
-          </button>
-        </>
       ) : editable ? (
         <button type="submit" className="btn btn-block" disabled={pending || !dirty}>
           {pending ? (
@@ -383,6 +377,25 @@ export function DayCard({
             "沒有變更"
           )}
         </button>
+      ) : null}
+
+      {/*
+        入帳不能反悔,所以自己一列,只要還有待確認的就一直在(不能按時是灰的)。
+        不能跟上面的按鈕輪流出現在同一個位置:連點「儲存」會直接按到入帳。
+      */}
+      {rows.some((r) => r.pending) ? (
+        <>
+          {!dirty && doubtful > 0 ? <p className="small">其中 {doubtful} 張疑似重複</p> : null}
+          {!dirty && unchecked > 0 ? <p className="small">其中 {unchecked} 張有提示要核對</p> : null}
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={confirmDay}
+            disabled={!canConfirm || confirming}
+          >
+            {confirming ? "確認中…" : needsSave ? "儲存後才能入帳" : `確認入帳(${ready.length})`}
+          </button>
+        </>
       ) : null}
     </form>
   );
