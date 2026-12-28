@@ -136,7 +136,8 @@ export async function generateExport(deps: {
         lte(receipts.invoiceDate, range.end),
       ),
     )
-    .orderBy(asc(receipts.invoiceDate));
+    // 跟當日頁同一個順序(上傳先後),清單的編號才對得上畫面
+    .orderBy(asc(receipts.createdAt), asc(receipts.id));
 
   if (rows.length === 0) return { kind: "empty" };
 

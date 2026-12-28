@@ -6,6 +6,7 @@ import {
   toCsv,
   type ReceiptForExport,
 } from "./export";
+import { sortByDateAndShop } from "./shop";
 
 function rec(over: Partial<ReceiptForExport> = {}): ReceiptForExport {
   return {
@@ -73,23 +74,27 @@ describe("buildExportRows", () => {
     expect(b.rows.map((r) => r.invoiceDate)).toEqual(["2026-07-01", "2026-07-10", "2026-07-20"]);
   });
 
-  it("同日期時依發票號碼再依 id,排序穩定(重跑編號一致)", () => {
+  it("同一天同一間店的維持傳進來的順序(上傳先後),不看發票號碼;沒有店名的也一樣", () => {
     const input = [
       rec({ id: "z", invoiceNumber: "AA00000002" }),
       rec({ id: "a", invoiceNumber: "AA00000001" }),
+      rec({ id: "y", invoiceNumber: "B2", sellerName: null, sellerTaxId: null }),
+      rec({ id: "b", invoiceNumber: "B1", sellerName: null, sellerTaxId: null }),
     ];
-    expect(buildExportRows(input).rows.map((r) => r.invoiceNumber)).toEqual([
-      "AA00000001",
-      "AA00000002",
-    ]);
-    // 輸入順序顛倒也得到同樣結果
-    expect(buildExportRows([...input].reverse()).rows.map((r) => r.invoiceNumber)).toEqual([
-      "AA00000001",
-      "AA00000002",
-    ]);
+    expect(buildExportRows(input).rows.map((r) => r.receiptId)).toEqual(["z", "a", "y", "b"]);
   });
 
-  it("同一天的依商店排,同一間店的不同寫法排在一起;跟傳進來的順序無關", () => {
+  it("跟當日頁同一個順序", () => {
+    const names = ["KFC", "Gindaco", "7-Eleven", "KFC", null, "7-ELEVEN (24283)", "Gindaco EmSphere", null];
+    const list = names.map((sellerName, i) =>
+      rec({ id: `r${i}`, invoiceNumber: `N${9 - i}`, sellerName, sellerTaxId: null }),
+    );
+    expect(buildExportRows(list).rows.map((r) => r.receiptId)).toEqual(
+      sortByDateAndShop(list, "desc").map((r) => r.id),
+    );
+  });
+
+  it("同一天的依商店排,同一間店的不同寫法排在一起", () => {
     const list = [
       rec({ id: "a", invoiceNumber: null, sellerName: "KFC", sellerTaxId: null }),
       rec({ id: "b", invoiceNumber: null, sellerName: "7-Eleven", sellerTaxId: null }),
@@ -97,9 +102,7 @@ describe("buildExportRows", () => {
       rec({ id: "d", invoiceNumber: null, sellerName: "7-ELEVEN (24283)", sellerTaxId: null }),
       rec({ id: "e", invoiceNumber: null, sellerName: null, sellerTaxId: null }),
     ];
-    for (const input of [list, [...list].reverse()]) {
-      expect(buildExportRows(input).rows.map((r) => r.receiptId)).toEqual(["b", "d", "c", "a", "e"]);
-    }
+    expect(buildExportRows(list).rows.map((r) => r.receiptId)).toEqual(["b", "d", "c", "a", "e"]);
   });
 
   it("影像檔名以流水號開頭,方便對照清單", () => {

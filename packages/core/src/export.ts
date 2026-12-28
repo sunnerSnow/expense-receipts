@@ -124,17 +124,11 @@ function extOf(imagePath: string): string {
 /**
  * 組裝匯出清單。
  *
- * 排序:日期 → 商店 → 發票號碼 → id。刻意用穩定排序(而非 DB 的預設順序),
- * 這樣同一批單據重跑匯出,編號與影像檔名一致,方便對帳。
+ * 排序:日期 → 商店 → 傳進來的順序。呼叫端要依上傳先後傳進來(跟當日頁同一個
+ * 順序),這樣清單的編號跟畫面上看到的一致,重跑匯出也不會變。
  */
 export function buildExportRows(receipts: readonly ReceiptForExport[]): ExportBundle {
-  // 先排號碼與 id:同一間店裡會維持這個順序,結果才跟傳進來的順序無關
-  const byNumberAndId = [...receipts].sort((a, b) => {
-    const byNumber = (a.invoiceNumber ?? "").localeCompare(b.invoiceNumber ?? "");
-    if (byNumber !== 0) return byNumber;
-    return a.id.localeCompare(b.id);
-  });
-  const sorted = sortByDateAndShop(byNumberAndId, "asc");
+  const sorted = sortByDateAndShop(receipts, "asc");
 
   const totalsCents = new Map<string, number>();
   // 補零補到夠寬:超過 999 張時若還是三位數,檔案總管依檔名排序會跟清單順序對不起來
