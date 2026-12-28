@@ -180,8 +180,8 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported
 | AI 結果不會直接入帳 | 辨識的更新語句從不寫 `status`;確認動作另有前置檢查 |
 | 外幣金額不被當台幣加總 | core `summarizeReceipts()` 依 currency 分組;台幣總額不含外幣 |
 | 辨識中的單據不被人工覆寫 | server action 檢查 `recognition_status='queued'` 就拒絕編輯/確認 |
-| 單據不被重複匯出 | 撈取條件 `status='confirmed' AND export_batch_id IS NULL` + 交易內再以 status 為條件更新 |
-| 不列入報帳的單據不被匯出、不計入統計 | core `isExportable()` + 撈取條件 `excluded_from_report = false`;統計前先濾掉 |
+| 單據不被重複匯出 | core `isExportable()`(已確認、沒有批次)+ 交易內再以 status 為條件更新 |
+| 不列入報帳的單據不被匯出、不計入統計 | core `isExportable()` + 交易內再以 `excluded_from_report = false` 為條件更新;統計前先濾掉 |
 | 超過當日上限不會悄悄被匯出 | 匯出動作重算 `checkDailyLimit()`,有超過或無法判斷、且沒帶「我知道」就拒絕 |
 | 密碼不能被無限次猜測 | core `assessLoginThrottle()`,在比對密碼前先登記再計數;紀錄存 DB |
 | 匯出批次與單據狀態一致 | 兩者同一交易;更新筆數不符即回滾整批 |

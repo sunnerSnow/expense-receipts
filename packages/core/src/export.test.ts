@@ -84,6 +84,20 @@ describe("buildExportRows", () => {
     expect(buildExportRows(input).rows.map((r) => r.receiptId)).toEqual(["z", "a", "y", "b"]);
   });
 
+  it("只匯出其中幾張時,順序仍跟當日頁一致", () => {
+    // 5tarbucks 是讀錯字的同一間店(統編相同),畫面上跟著 Starbucks 排在 KFC 後面
+    const taxId = "12345675";
+    const listed = [
+      rec({ id: "exported", sellerName: "Starbucks", sellerTaxId: taxId }),
+      rec({ id: "misread", sellerName: "5tarbucks", sellerTaxId: taxId }),
+      rec({ id: "kfc", sellerName: "KFC", sellerTaxId: null }),
+    ];
+    const picked = listed.filter((r) => r.id !== "exported");
+    const page = sortByDateAndShop(listed, "desc").map((r) => r.id);
+    expect(page).toEqual(["kfc", "exported", "misread"]);
+    expect(buildExportRows(picked, listed).rows.map((r) => r.receiptId)).toEqual(["kfc", "misread"]);
+  });
+
   it("跟當日頁同一個順序", () => {
     const names = ["KFC", "Gindaco", "7-Eleven", "KFC", null, "7-ELEVEN (24283)", "Gindaco EmSphere", null];
     const list = names.map((sellerName, i) =>

@@ -5,7 +5,7 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 // archiver 8 是純 ESM 並改用具名 class,沒有舊版的 archiver('zip') 工廠函式
 import { ZipArchive } from "archiver";
-import { and, asc, eq, gte, isNull, lte, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, lte, inArray } from "drizzle-orm";
 import { categories, exportBatches, receipts, users, type Db } from "@expense-receipts/db";
 import {
   EXPORT_IMAGE_FOLDER,
@@ -101,8 +101,8 @@ export async function generateExport(deps: {
 }): Promise<ExportOutcome> {
   const { db, range } = deps;
 
-  // 只撈已確認、列入報帳、且還沒被任何批次帶走的單據(與 core 的 isExportable 同一組條件)
-  const rows = await db
+  // 這段期間的全部單據:排序要跟當日頁一樣,得用同一份來排;要匯出哪幾張由 core 判斷
+  const listed = await db
     .select({
       id: receipts.id,
       invoiceDate: receipts.invoiceDate,
@@ -129,9 +129,6 @@ export async function generateExport(deps: {
     .leftJoin(users, eq(receipts.uploaderId, users.id))
     .where(
       and(
-        eq(receipts.status, "confirmed"),
-        eq(receipts.excludedFromReport, false),
-        isNull(receipts.exportBatchId),
         gte(receipts.invoiceDate, range.start),
         lte(receipts.invoiceDate, range.end),
       ),
@@ -139,17 +136,15 @@ export async function generateExport(deps: {
     // 跟當日頁同一個順序(上傳先後),清單的編號才對得上畫面
     .orderBy(asc(receipts.createdAt), asc(receipts.id));
 
+  const rows = listed.filter(isExportable);
   if (rows.length === 0) return { kind: "empty" };
 
-  // 可否匯出由 core 判斷(SQL 條件已經篩過,但不繞過唯一出口)
-  const illegal = rows.find(
-    (r) => !isExportable(r) || !canTransitionStatus(r.status, "exported"),
-  );
+  const illegal = rows.find((r) => !canTransitionStatus(r.status, "exported"));
   if (illegal) {
     return { kind: "conflict", message: `單據 ${illegal.id} 狀態為 ${illegal.status},無法匯出` };
   }
 
-  const bundle = buildExportRows(rows as ReceiptForExport[]);
+  const bundle = buildExportRows(rows as ReceiptForExport[], listed);
 
   /*
     存進 DB 的是相對鍵值(如 `2026-11-20_2026-12-03/<批次資料夾>/報帳清單_….csv`),不是絕對路徑或網址:

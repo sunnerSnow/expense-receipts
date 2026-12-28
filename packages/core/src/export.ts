@@ -11,7 +11,7 @@
 import { dateRangeSlug, type DateRange } from "./date-range";
 import { amountToCents } from "./money";
 import type { Deductibility, ReceiptDocType } from "./receipt";
-import { sortByDateAndShop } from "./shop";
+import { sortByDateAndShop, type ShopIdentity } from "./shop";
 
 /** 匯出所需的單據形狀(對應 DB receipts 的子集 + join 出來的名稱) */
 export interface ReceiptForExport {
@@ -124,11 +124,21 @@ function extOf(imagePath: string): string {
 /**
  * 組裝匯出清單。
  *
- * 排序:日期 → 商店 → 傳進來的順序。呼叫端要依上傳先後傳進來(跟當日頁同一個
- * 順序),這樣清單的編號跟畫面上看到的一致,重跑匯出也不會變。
+ * 排序跟當日頁一模一樣(日期 → 商店 → 上傳先後):使用者照著清單找實體發票。
+ * `listed` 是那幾天畫面上的**全部**單據,依上傳先後傳進來。先排全部、再取要匯出的 ——
+ * 只拿要匯出的來排,認「同一間店」時少了其他張可以比對,順序會跟畫面不同。
  */
-export function buildExportRows(receipts: readonly ReceiptForExport[]): ExportBundle {
-  const sorted = sortByDateAndShop(receipts, "asc");
+export function buildExportRows(
+  receipts: readonly ReceiptForExport[],
+  listed: readonly (ShopIdentity & {
+    id: string;
+    invoiceDate: string | null;
+    excludedFromReport?: boolean;
+  })[] = receipts,
+): ExportBundle {
+  const position = new Map(sortByDateAndShop(listed, "asc").map((r, i) => [r.id, i]));
+  const at = (r: ReceiptForExport) => position.get(r.id) ?? position.size;
+  const sorted = [...receipts].sort((a, b) => at(a) - at(b));
 
   const totalsCents = new Map<string, number>();
   // 補零補到夠寬:超過 999 張時若還是三位數,檔案總管依檔名排序會跟清單順序對不起來
