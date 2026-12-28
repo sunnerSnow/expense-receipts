@@ -7,6 +7,7 @@ import {
   amountToCents,
   formatAmount,
   formatCurrencyCents,
+  formatDateRange,
   normalizeCurrency,
   pickForDailyLimit,
   summarizeDailySpend,
@@ -14,12 +15,13 @@ import {
   type DayRates,
   type ReceiptLineItem,
 } from "@expense-receipts/core";
+import { rangeQuery } from "@/lib/date-range";
 import { shortDate, weekdayOf } from "@/lib/day-label";
 import { readDayDraft, writeDayDraft } from "@/lib/drafts";
 import { receiptHref } from "@/lib/return-path";
 import { PeekAllButton, ReceiptPeek, canPeek, withId } from "../../../_components/ReceiptItems";
 import { runBatch, type BatchState } from "../review/actions";
-import { saveDayExclusions, type DayActionState } from "./actions";
+import { reopenDay, saveDayExclusions, type DayActionState, type ReopenDayState } from "./actions";
 
 export interface DayRow {
   id: string;
@@ -48,7 +50,7 @@ export interface DayRow {
 }
 
 /**
- * 一天的明細:每張單據一列,勾選「不列入」之後上面的合計當場跟著變 ——
+ * 一天的明細:每張單據一列,打勾的列入報帳,取消打勾上面的合計當場跟著變 ——
  * 使用者要看得到「再剔掉哪一張就回到上限內」,不能等存檔後才知道。
  *
  * 勾選是這個元件自己的狀態;合計、是否超過都是在 render 時從勾選算出來的
@@ -74,13 +76,11 @@ export function DayCard({
   /** 整頁只看這一天:日期已經是頁面標題,卡片裡不再寫一次 */
   single?: boolean;
 }) {
-  const [excluded, setExcluded] = useState(
-() => {
+  const [excluded, setExcluded] = useState(() => {
     const changed = readDayDraft(date)?.changed;
     const isOff = (r: DayRow) => (r.locked ? r.excluded : (changed?.get(r.id) ?? r.excluded));
     return new Set(rows.filter(isOff).map((r) => r.id));
-  },
-  );
+  });
   /** 自動挑選還沒確認時,放使用者原本的勾選;按取消就回到這裡 */
   const [beforePick, setBeforePick] = useState<ReadonlySet<string> | null>(
     () => readDayDraft(date)?.beforePick ?? null,
@@ -100,6 +100,7 @@ export function DayCard({
   );
 
   const [confirmState, confirmAction, confirming] = useActionState(runBatch, {} as BatchState);
+  const [reopenState, reopenAction, reopening] = useActionState(reopenDay, {} as ReopenDayState);
   /** 展開看品項的單據 */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 
@@ -131,7 +132,8 @@ export function DayCard({
     .slice(0, BATCH_ACTION_MAX);
   const doubtful = ready.filter((r) => r.duplicate).length;
   const unchecked = ready.filter((r) => r.warnings.length > 0).length;
-  const editable = rows.some((r) => !r.locked);
+  const locked = rows.filter((r) => r.locked);
+  const editable = locked.length < rows.length;
   const canPick = limitCents !== null && beforePick === null && rows.filter((r) => !r.locked).length > 1;
 
   /*
@@ -163,6 +165,12 @@ export function DayCard({
     startTransition(() => confirmAction(data));
   }
 
+  function reopen() {
+    const data = new FormData();
+    for (const r of locked) data.append("id", r.id);
+    startTransition(() => reopenAction(data));
+  }
+
   /** 只是預覽,按「確認」才算數 */
   function autoPick() {
     if (limitCents === null) return;
@@ -183,9 +191,9 @@ export function DayCard({
     if (beforePick !== null) change(beforePick, null);
   }
 
-  function toggle(id: string, checked: boolean) {
+  function toggle(id: string, included: boolean) {
     setPickNote(null);
-    change(withId(excluded, id, checked), beforePick);
+    change(withId(excluded, id, !included), beforePick);
   }
 
   return (
@@ -251,6 +259,25 @@ export function DayCard({
         </p>
       ) : null}
 
+      {locked.length > 0 ? (
+        <div className="banner">
+          <span>{editable ? `${locked.length} 張已匯出` : "已匯出"},要改會解開同一批的所有單據(包含其他天),改完要重新匯出</span>
+          <button type="button" className="btn btn-sm" onClick={reopen} disabled={reopening}>
+            {reopening ? "處理中…" : "解開修改"}
+          </button>
+          {reopenState.error ? <span className="error-text" role="alert">{reopenState.error}</span> : null}
+        </div>
+      ) : reopenState.range ? (
+        <p className="banner banner-info" role="status">
+          <span>
+            已解開 {formatDateRange(reopenState.range)},改完{" "}
+            <Link href={`/exports?${rangeQuery(reopenState.range)}&reopened=1`} className="link-tap">
+              重新匯出整批
+            </Link>
+          </span>
+        </p>
+      ) : null}
+
       <div className="row">
         <PeekAllButton
           ids={rows.filter(canPeek).map((r) => r.id)}
@@ -273,16 +300,16 @@ export function DayCard({
           return (
             <li key={r.id} id={`r-${r.id}`} className="day-row" data-off={off}>
               {r.locked ? null : <input type="hidden" name="id" value={r.id} />}
+              {/* 送出的仍是「不列入」的那幾張:部署時還開著的舊頁面送來的,意思才不會相反 */}
+              {off && !r.locked ? <input type="hidden" name="exclude" value={r.id} /> : null}
               <label className="day-check">
                 <input
                   type="checkbox"
-                  name="exclude"
-                  value={r.id}
-                  checked={off}
+                  checked={!off}
                   disabled={r.locked}
                   onChange={(e) => toggle(r.id, e.target.checked)}
                 />
-                <span>不列入</span>
+                <span>列入</span>
               </label>
               <Link href={receiptHref(r.id, back)} className="day-row-main">
                 <span className="item-title">{r.title}</span>
@@ -356,11 +383,7 @@ export function DayCard({
             "沒有變更"
           )}
         </button>
-      ) : (
-        <p className="small muted">
-          都已匯出,要改請到<Link href="/exports" className="link-tap">匯出</Link>解開
-        </p>
-      )}
+      ) : null}
     </form>
   );
 }

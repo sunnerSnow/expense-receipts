@@ -1639,7 +1639,7 @@ main > .chip {
   text-decoration: underline;
 }
 
-/* 勾了「不列入」:金額劃掉、整列退到背景 */
+/* 沒打勾(不列入):金額劃掉、整列退到背景 */
 .day-row[data-off="true"] .item-title,
 .day-row[data-off="true"] .item-amount {
   color: var(--ink-3);

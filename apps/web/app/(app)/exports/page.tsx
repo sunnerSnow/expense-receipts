@@ -153,8 +153,8 @@ export default async function ExportsPage({
       {sp.reopened && summary.count > 0 ? (
         <p className="banner banner-info">已解開,改完或補上單據後再產生一次匯出檔</p>
       ) : null}
-      {/* 解開後改了日期,可能就落在原本的期間外,重匯會少那一張 */}
-      {sp.reopened && outside > 0 && waitingRange ? (
+      {/* 解開整批後只匯出其中一天、或改了日期落到期間外,新檔案就會少單據 */}
+      {requested.kind === "ok" && summary.count > 0 && outside > 0 && waitingRange ? (
         <p className="banner banner-warn">
           <span>
             還有 <strong>{outside}</strong> 筆未匯出的不在這段期間,{" "}
@@ -169,7 +169,7 @@ export default async function ExportsPage({
         <p className="banner">
           沒有待匯出的單據
         </p>
-      ) : (
+      ) : summary.count > 0 && outside > 0 ? null : (
         <p className="small muted">
           未匯出共 <strong>{waiting?.count ?? 0}</strong> 筆:
           <Link href={`/exports?${rangeQuery(waitingRange)}`} className="tnum link-tap">

@@ -1,13 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { dailyLimits, receipts } from "@expense-receipts/db";
-import { LIMIT_CURRENCY, isUploadId, parseDailyLimit } from "@expense-receipts/core";
+import { LIMIT_CURRENCY, isUploadId, parseDailyLimit, type DateRange } from "@expense-receipts/core";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { reopenExportBatch } from "@/lib/reopen-export";
 
 export type DayActionState = { error?: string; saved?: boolean };
+/** `range`:解開的那幾批原本涵蓋的期間,重新匯出要用它,不是只匯出這一天 */
+export type ReopenDayState = { error?: string; range?: DateRange };
 export type LimitActionState = { error?: string; saved?: boolean };
 
 /** 一次最多處理幾張:一天不會有這麼多單據,超過就是有人亂送 */
@@ -20,8 +23,8 @@ function revalidateAll() {
 }
 
 /**
- * 儲存某一天的勾選:表單帶上那天所有可改的單據(`id`),以及其中勾了「不列入」
- * 的(`exclude`)。沒勾的會被改回列入 —— 所以可以來回調整。
+ * 儲存某一天的勾選:表單帶上那天所有可改的單據(`id`),以及其中不列入
+ * 的(`exclude`)。其餘的會被改回列入 —— 所以可以來回調整。
  *
  * 「不列入報帳」是獨立旗標,不碰 `status`(鐵律 3);已匯出的不可改(鐵律 5),
  * 兩個 UPDATE 都帶著「還沒匯出」的條件,不靠畫面上有沒有把勾選框鎖住。
@@ -70,6 +73,38 @@ export async function saveDayExclusions(
 
   revalidateAll();
   return { saved: true };
+}
+
+/** 這一天已匯出的要改:把它們所屬的每一批整批解開(ADR-0014),留在當日頁 */
+export async function reopenDay(
+  _prev: ReopenDayState,
+  formData: FormData,
+): Promise<ReopenDayState> {
+  await requireUser();
+  const ids = [...new Set(formData.getAll("id").map(String))];
+  if (ids.length === 0 || ids.length > MAX_IDS || !ids.every(isUploadId)) {
+    return { error: "資料不正確,請重新整理再試" };
+  }
+
+  const db = getDb();
+  const batches = await db
+    .selectDistinct({ id: receipts.exportBatchId })
+    .from(receipts)
+    .where(and(inArray(receipts.id, ids), isNotNull(receipts.exportBatchId)));
+  // 查不到批次、或某一批已經在別的分頁解開了:不算錯,重新整理畫面就好
+  if (batches.length === 0) revalidateAll();
+  let range: DateRange | undefined;
+  for (const { id } of batches) {
+    if (id === null) continue;
+    const result = await reopenExportBatch(db, id);
+    if (!result.ok) continue;
+    const { start, end } = result.range;
+    range = {
+      start: range && range.start < start ? range.start : start,
+      end: range && range.end > end ? range.end : end,
+    };
+  }
+  return { range };
 }
 
 /**
