@@ -5,7 +5,7 @@
 ## 架構地圖
 
 ```
-apps/web        Next.js 15 PWA:頁面 + route handlers(只做 IO 與組裝)。
+apps/web        Next.js 16 PWA:頁面 + route handlers(只做 IO 與組裝)。
                 部署在 Vercel;AI 辨識(after)與匯出也在這裡跑(ADR-0010)
                 lib/recognizer/ 是辨識供應商的 adapter(目前 Gemini,見 ADR-0004)
 packages/core   業務邏輯(純函式,禁止 import 任何 IO)—— QR 解析、扣抵判斷、

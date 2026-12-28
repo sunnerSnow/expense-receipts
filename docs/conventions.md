@@ -49,6 +49,8 @@ ADR 記歷史,這裡記「現在怎麼寫」。慣例成形時更新。
   注入(pnpm --filter 會把 cwd 換成 package 目錄,Next/tsx 不會自己往上找)。
   **`build` 也要包** —— `next build` 的 collect page data 階段會真的執行
   server 模組,少了環境變數會在這一步失敗(踩過一次)
+- 打包用 webpack(`next build --webpack`),不用 Next 16 預設的 Turbopack:後者下載 Google 字型
+  逾時就直接讓 build 失敗(實測 5 次敗 2 次),webpack 會重試
 - 路徑類變數(如 `UPLOAD_DIR`)用 `resolveFromRepoRoot()` 解析:pnpm --filter 會把
   cwd 換成 package 目錄,相對路徑會指到不同資料夾
 - **成組的變數要嘛全設、要嘛全留空**(R2 的四個):在 schema 的 `superRefine` 擋下

@@ -88,7 +88,7 @@ pnpm db:studio    # Drizzle Studio 瀏覽資料
 ## 架構
 
 ```
-apps/web          Next.js 15 PWA:拍照上傳、QR 解析(客戶端)、待確認、分類、報表、月結匯出。
+apps/web          Next.js 16 PWA:拍照上傳、QR 解析(客戶端)、待確認、分類、報表、月結匯出。
                   AI 辨識(lib/recognizer 是供應商 adapter)與匯出檔產生也在這裡跑
 packages/core     業務邏輯(純函式,禁止 IO):QR 解析、扣抵判斷、狀態機、收件規則、
                   登入次數限制、AI 辨識的提示詞/輸出 schema/結果驗證、預設分類

@@ -28,7 +28,10 @@ const nextConfig: NextConfig = {
     "@expense-receipts/intake",
     "@expense-receipts/storage",
   ],
+  // 不讓 `next dev` 自動產生 AGENTS.md:這個專案的規範寫在 CLAUDE.md
+  agentRules: false,
   experimental: {
+    agentUpgrade: false,
     /**
      * 看過的頁面 30 秒內切回去直接顯示,不再等伺服器(預設是 0:每次都重抓)。
      * 有改到資料的 server action 都要呼叫 `revalidatePath`,那會讓這份快取失效 ——
