@@ -214,3 +214,29 @@ export function isExportable(receipt: {
     receipt.exportBatchId === null
   );
 }
+
+/**
+ * 解開的那一批能不能取消、放回已匯出(ADR-0015)。
+ *
+ * 要整批都還在、而且一張都沒動過:放回去之後,資料才跟已經交出去的檔案一致。
+ * `receiptCount` 是匯出當時的張數,少一張就是被刪掉、或已經匯出到別批了。
+ * 解開時兩個時間設成一樣,之後任何修改都會更新 `updatedAt`,不同就是動過。
+ */
+export function canUndoReopen(
+  receiptCount: number,
+  receipts: readonly {
+    status: ReceiptStatus;
+    excludedFromReport: boolean;
+    exportBatchId: string | null;
+    reopenedAt: Date | null;
+    updatedAt: Date;
+  }[],
+): boolean {
+  return (
+    receiptCount > 0 &&
+    receipts.length === receiptCount &&
+    receipts.every(
+      (r) => isExportable(r) && r.reopenedAt?.getTime() === r.updatedAt.getTime(),
+    )
+  );
+}

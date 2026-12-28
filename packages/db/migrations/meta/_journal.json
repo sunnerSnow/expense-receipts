@@ -78,6 +78,13 @@
       "when": 1797988753463,
       "tag": "0010_exchange_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798431336441,
+      "tag": "0011_reopened_from_batch",
+      "breakpoints": true
     }
   ]
 }

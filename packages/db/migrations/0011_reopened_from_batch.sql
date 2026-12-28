@@ -1,0 +1,3 @@
+ALTER TABLE "receipts" ADD COLUMN "reopened_from_batch_id" uuid;--> statement-breakpoint
+ALTER TABLE "receipts" ADD COLUMN "reopened_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "receipts" ADD CONSTRAINT "receipts_reopened_from_batch_id_export_batches_id_fk" FOREIGN KEY ("reopened_from_batch_id") REFERENCES "public"."export_batches"("id") ON DELETE no action ON UPDATE no action;

@@ -135,6 +135,12 @@ export const receipts = pgTable(
       { name: string; translation?: string | null; amount: string | null; nonMeal?: boolean }[]
     >(),
     exportBatchId: uuid("export_batch_id").references(() => exportBatches.id),
+    /**
+     * 從哪一批解開的、什麼時候(ADR-0015):沒有改過的話可以取消解開,放回那一批。
+     * 解開時 `updated_at` 也設成同一個時間,兩者不同就是之後有人改過。重新匯出時清掉。
+     */
+    reopenedFromBatchId: uuid("reopened_from_batch_id").references(() => exportBatches.id),
+    reopenedAt: timestamp("reopened_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

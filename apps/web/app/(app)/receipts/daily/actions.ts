@@ -3,14 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { dailyLimits, receipts } from "@expense-receipts/db";
-import { LIMIT_CURRENCY, isUploadId, parseDailyLimit, type DateRange } from "@expense-receipts/core";
+import { LIMIT_CURRENCY, isUploadId, parseDailyLimit } from "@expense-receipts/core";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { reopenExportBatch } from "@/lib/reopen-export";
+import { reopenExportBatch, undoReopen } from "@/lib/reopen-export";
 
 export type DayActionState = { error?: string; saved?: boolean };
-/** `range`:解開的那幾批原本涵蓋的期間,重新匯出要用它,不是只匯出這一天 */
-export type ReopenDayState = { error?: string; range?: DateRange };
 export type LimitActionState = { error?: string; saved?: boolean };
 
 /** 一次最多處理幾張:一天不會有這麼多單據,超過就是有人亂送 */
@@ -77,9 +75,9 @@ export async function saveDayExclusions(
 
 /** 這一天已匯出的要改:把它們所屬的每一批整批解開(ADR-0014),留在當日頁 */
 export async function reopenDay(
-  _prev: ReopenDayState,
+  _prev: DayActionState,
   formData: FormData,
-): Promise<ReopenDayState> {
+): Promise<DayActionState> {
   await requireUser();
   const ids = [...new Set(formData.getAll("id").map(String))];
   if (ids.length === 0 || ids.length > MAX_IDS || !ids.every(isUploadId)) {
@@ -93,18 +91,24 @@ export async function reopenDay(
     .where(and(inArray(receipts.id, ids), isNotNull(receipts.exportBatchId)));
   // 查不到批次、或某一批已經在別的分頁解開了:不算錯,重新整理畫面就好
   if (batches.length === 0) revalidateAll();
-  let range: DateRange | undefined;
   for (const { id } of batches) {
-    if (id === null) continue;
-    const result = await reopenExportBatch(db, id);
-    if (!result.ok) continue;
-    const { start, end } = result.range;
-    range = {
-      start: range && range.start < start ? range.start : start,
-      end: range && range.end > end ? range.end : end,
-    };
+    if (id !== null) await reopenExportBatch(db, id);
   }
-  return { range };
+  return {};
+}
+
+/** 解開後發現不用改:這一天解開的那幾批放回已匯出(ADR-0015) */
+export async function undoReopenDay(
+  _prev: DayActionState,
+  formData: FormData,
+): Promise<DayActionState> {
+  await requireUser();
+  const ids = [...new Set(formData.getAll("batchId").map(String))];
+  if (ids.length === 0 || ids.length > MAX_IDS || !ids.every(isUploadId)) {
+    return { error: "資料不正確,請重新整理再試" };
+  }
+  const result = await undoReopen(getDb(), ids);
+  return result.ok ? {} : { error: result.error };
 }
 
 /**

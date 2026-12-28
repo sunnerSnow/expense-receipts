@@ -5,6 +5,7 @@ import { categories, receipts } from "@expense-receipts/db";
 import { isRecognitionStale, isUploadId, reviewWarnings } from "@expense-receipts/core";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { listReopenedBatches } from "@/lib/reopen-export";
 import { readBack } from "@/lib/return-path";
 import { ReceiptDetail } from "./ReceiptDetail";
 
@@ -38,6 +39,9 @@ export default async function ReceiptDetailPage({
   ]);
   const rec = rows[0];
   if (!rec) notFound();
+  const undoable =
+    rec.reopenedFromBatchId !== null &&
+    (await listReopenedBatches(db)).some((b) => b.id === rec.reopenedFromBatchId && b.undoable);
 
   return (
     <ReceiptDetail
@@ -69,6 +73,7 @@ export default async function ReceiptDetailPage({
         recognitionStale:
           rec.recognitionStatus === "queued" && isRecognitionStale(rec.updatedAt, new Date()),
         excludedFromReport: rec.excludedFromReport,
+        undoable,
       }}
     />
   );

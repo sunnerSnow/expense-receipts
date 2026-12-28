@@ -8,7 +8,7 @@ import { checkDailyLimit } from "@/lib/daily-limit";
 import { getDb } from "@/lib/db";
 import { generateExport } from "@/lib/generate-export";
 import { rangeQuery } from "@/lib/date-range";
-import { reopenExportBatch } from "@/lib/reopen-export";
+import { reopenExportBatch, undoReopen } from "@/lib/reopen-export";
 import { getStores } from "@/lib/storage";
 
 export type ExportActionState = { error?: string; done?: { label: string; count: number } };
@@ -86,5 +86,17 @@ export async function reopenBatch(
 
   const result = await reopenExportBatch(getDb(), id);
   if (!result.ok) return { error: result.error };
-  redirect(`/exports?${rangeQuery(result.range)}&reopened=1`);
+  redirect(`/exports?${rangeQuery(result.range)}`);
+}
+
+/** 解開後發現不用改:放回已匯出(ADR-0015) */
+export async function undoReopenBatch(
+  _prev: ExportActionState,
+  formData: FormData,
+): Promise<ExportActionState> {
+  await requireUser();
+  const id = String(formData.get("batchId") ?? "");
+  if (!isUploadId(id)) return { error: "找不到這筆匯出紀錄" };
+  const result = await undoReopen(getDb(), [id]);
+  return result.ok ? {} : { error: result.error };
 }

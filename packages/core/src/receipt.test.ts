@@ -3,6 +3,7 @@ import {
   assessDeductibility,
   canChangeReportInclusion,
   canReopenExported,
+  canUndoReopen,
   canTransitionStatus,
   confirmBlocker,
   dayConfirmBlocker,
@@ -66,6 +67,31 @@ describe("assessDeductibility", () => {
         assessDeductibility({ docType: "einvoice", buyerTaxId: null, companyTaxId: null }),
       ).toBe("expense_only");
     });
+  });
+});
+
+describe("canUndoReopen", () => {
+  const same = {
+    status: "confirmed",
+    excludedFromReport: false,
+    exportBatchId: null,
+    reopenedAt: new Date("2026-12-28T04:00:00.123Z"),
+    updatedAt: new Date("2026-12-28T04:00:00.123Z"),
+  } as const;
+
+  it("整批都沒動過才能取消解開", () => {
+    expect(canUndoReopen(2, [same, same])).toBe(true);
+    expect(
+      canUndoReopen(2, [same, { ...same, updatedAt: new Date("2026-12-28T04:00:00.124Z") }]),
+    ).toBe(false);
+    expect(canUndoReopen(2, [same, { ...same, reopenedAt: null }])).toBe(false);
+    expect(canUndoReopen(2, [same, { ...same, excludedFromReport: true }])).toBe(false);
+  });
+
+  it("有一張被刪掉、或已經匯出到別批,就不能取消", () => {
+    expect(canUndoReopen(2, [same])).toBe(false);
+    expect(canUndoReopen(2, [same, { ...same, status: "exported", exportBatchId: "b2" }])).toBe(false);
+    expect(canUndoReopen(0, [])).toBe(false);
   });
 });
 

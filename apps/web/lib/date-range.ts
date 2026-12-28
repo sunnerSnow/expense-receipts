@@ -52,6 +52,20 @@ export function readRequestedRange(sp: {
   return { kind: "none" };
 }
 
+/** 涵蓋所有區間的那一段;沒有區間時是 null */
+export function coverRanges(ranges: readonly DateRange[]): DateRange | null {
+  return ranges.reduce<DateRange | null>(
+    (all, r) =>
+      all === null
+        ? r
+        : {
+            start: r.start < all.start ? r.start : all.start,
+            end: r.end > all.end ? r.end : all.end,
+          },
+    null,
+  );
+}
+
 /** 區間的網址參數,如 `from=2026-11-20&to=2026-12-03` */
 export function rangeQuery(range: DateRange): string {
   return `from=${range.start}&to=${range.end}`;

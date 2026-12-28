@@ -207,7 +207,13 @@ export async function generateExport(deps: {
 
     const updated = await tx
       .update(receipts)
-      .set({ status: "exported", exportBatchId: batch.id, updatedAt: new Date() })
+      .set({
+        status: "exported",
+        exportBatchId: batch.id,
+        reopenedFromBatchId: null,
+        reopenedAt: null,
+        updatedAt: new Date(),
+      })
       // 再次以 confirmed 且列入報帳為條件:期間內若有人剛好改了狀態或按了
       // 「不列入報帳」,這裡會少更新,下面就整批取消
       .where(

@@ -23,6 +23,7 @@ import {
 } from "@/lib/date-range";
 import { getDb } from "@/lib/db";
 import { getUsdRates } from "@/lib/exchange-rates";
+import { listReopenedBatches } from "@/lib/reopen-export";
 import { STATUS_CHIP, STATUS_LABELS, sellerTitle } from "@/lib/labels";
 import { Mascot } from "../../../_components/Mascot";
 import { OverLimitChips } from "../../../_components/OverLimitChips";
@@ -83,7 +84,7 @@ export default async function DailyPage({
   const day = range.start === range.end ? range.start : null;
   const back = `/receipts/daily?${rangeQuery(range)}`;
 
-  const [limitCents, neighbors, unsorted] = await Promise.all([
+  const [limitCents, neighbors, unsorted, reopenedBatches] = await Promise.all([
     getDailyLimit(),
     day === null ? null : neighborDays(day),
     // 只拿畫面要用的欄位:整列會連辨識原始資料(raw_data)一起搬出來
@@ -105,11 +106,13 @@ export default async function DailyPage({
         recognitionWarnings: receipts.recognitionWarnings,
         imagePath: receipts.imagePath,
         lineItems: receipts.lineItems,
+        reopenedFromBatchId: receipts.reopenedFromBatchId,
       })
       .from(receipts)
       .leftJoin(categories, eq(receipts.categoryId, categories.id))
       .where(and(gte(receipts.invoiceDate, range.start), lte(receipts.invoiceDate, range.end)))
       .orderBy(asc(receipts.createdAt), asc(receipts.id)),
+    listReopenedBatches(getDb()),
   ]);
   // 新的日期在前,同一天的依商店排
   const rows = sortByDateAndShop(unsorted, "desc");
@@ -144,6 +147,7 @@ export default async function DailyPage({
       currency: rec.currency,
       excluded: rec.excludedFromReport,
       locked: rec.status === "exported",
+      reopenedFrom: rec.reopenedFromBatchId,
       statusLabel: STATUS_LABELS[rec.status],
       statusChip: STATUS_CHIP[rec.status],
       category: rec.categoryName ?? "未分類",
@@ -249,6 +253,9 @@ export default async function DailyPage({
               rows={rowsByDate.get(d.date) ?? []}
               limitCents={limitCents}
               rates={rates[d.date] ?? {}}
+              reopened={reopenedBatches.filter((b) =>
+                rowsByDate.get(d.date)?.some((r) => r.reopenedFrom === b.id),
+              )}
               back={back}
               single={day !== null}
             />

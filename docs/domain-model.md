@@ -33,6 +33,7 @@ users ──< receipts >── categories
 | `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency。**國外單據不記稅額**(一律 NULL,規則在 core 的 `taxAmountApplies`;辨識回填與人工編輯都遵守) |
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
 | `image_path` | 憑證影像在儲存空間(R2 或本機磁碟,ADR-0010)裡的**相對鍵值**,如 `<uuid>.jpg`;只增不刪、不可覆寫。早期資料存的是絕對路徑,讀取時由儲存層正規化,兩種格式永久並存(ADR-0007) |
+| `reopened_from_batch_id` / `reopened_at` | 從哪一批解開的、什麼時候(ADR-0015);`updated_at` 還等於 `reopened_at` 就是沒改過,整批都沒改過可以取消解開。重新匯出或取消後清掉 |
 | `excluded_from_report` | **不列入報帳**:單據與影像留著,但不算進統計、匯出也不帶走。與 `status` 無關,可來回切換;已匯出的不可改 |
 | `seller_name_zh` | 賣方名稱的繁體中文(AI 翻的,給人看);`seller_name` 是招牌名原文(不含店號、分店、公司名);店名一樣時沿用既有的寫法與中文名,不會換成別的店名(ADR-0013),這張實際讀到的在 `raw_data`。匯出清單兩個都帶:「賣方名稱」是原文,「賣方名稱(中文)」是這一欄。店名被人改過就清掉 |
 | `line_items` | 單據上的品項明細 `[{name, translation, amount}]`(AI 辨識讀出來的;name 是原文,translation 是繁體中文翻譯、原文已是中文時為 null;amount 讀不出為 null、折扣為負數;`nonMeal: true` = AI 判斷不是吃喝的東西,購物袋不算)。只在明細頁顯示供核對,**不進匯出清單**;重新辨識時整份換掉;目前不能手動編輯 |
@@ -82,7 +83,8 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported
 ```
 
 - 往前走的規則唯一出口:`packages/core` 的 `canTransitionStatus()`;解開問 `canReopenExported()`,
-  同一批全部回到 confirmed 並清掉 `export_batch_id`,批次紀錄與檔案留著
+  同一批全部回到 confirmed 並清掉 `export_batch_id`,批次紀錄與檔案留著;
+  整批都沒改過時可以取消解開(`canUndoReopen()`,ADR-0015)
 - source='qr' 建立時直接 confirmed(QR 資料 100% 準確);例外:批次上傳掃到的停在 pending_review,等人一起審
 - source='manual' 建立時直接 confirmed(上傳者當場輸入即已核對,自用免二次確認)
 - source='ai' 一律從 pending_review 開始,必經人工確認才 confirmed

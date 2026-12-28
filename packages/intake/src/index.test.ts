@@ -162,6 +162,7 @@ describe("createAiReceiptRecord", () => {
       {
         recognitionStatus: "failed",
         recognitionError: "辨識沒有開始:排不進去",
+        updatedAt: expect.any(Date),
       },
     ]);
     // 寫回的只有辨識狀態,不碰 status 狀態機(鐵律 3)

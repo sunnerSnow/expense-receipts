@@ -21,6 +21,7 @@ import {
 import { OverLimitChips } from "../../_components/OverLimitChips";
 import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
+import { listReopenedBatches } from "@/lib/reopen-export";
 import { ReopenBatch } from "./ReopenBatch";
 
 export const metadata: Metadata = { title: "匯出" };
@@ -44,7 +45,7 @@ function batchPeriodLabel(b: {
 export default async function ExportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; month?: string; reopened?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; month?: string }>;
 }) {
   // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
   await requireUser();
@@ -93,7 +94,11 @@ export default async function ExportsPage({
     .leftJoin(users, eq(exportBatches.createdBy, users.id))
     .orderBy(desc(exportBatches.createdAt));
 
-  const [[waiting], batches] = await Promise.all([waitingQuery, batchesQuery]);
+  const [[waiting], batches, reopened] = await Promise.all([
+    waitingQuery,
+    batchesQuery,
+    listReopenedBatches(db),
+  ]);
   const waitingRange: DateRange | null =
     waiting?.first && waiting.last ? { start: waiting.first, end: waiting.last } : null;
 
@@ -150,9 +155,12 @@ export default async function ExportsPage({
       <h1>匯出</h1>
       <p className="muted small">待確認與不列入的不會匯出</p>
 
-      {sp.reopened && summary.count > 0 ? (
-        <p className="banner banner-info">已解開,改完或補上單據後再產生一次匯出檔</p>
-      ) : null}
+      {reopened.map((b) => (
+        <div className="banner banner-info" key={b.id}>
+          <span>已解開 {formatDateRange(b.range)},改完或補上單據後再產生一次匯出檔</span>
+          {b.undoable ? <ReopenBatch batchId={b.id} undo /> : null}
+        </div>
+      ))}
       {/* 解開整批後只匯出其中一天、或改了日期落到期間外,新檔案就會少單據 */}
       {requested.kind === "ok" && summary.count > 0 && outside > 0 && waitingRange ? (
         <p className="banner banner-warn">

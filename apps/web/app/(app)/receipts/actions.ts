@@ -23,7 +23,7 @@ import { env } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
 import { createAiReceiptRecord, receiptExists, startRecognition } from "@/lib/receipt-intake";
 import { backToDay, backToReceipt, isReviewPath, readBack, receiptHref } from "@/lib/return-path";
-import { reopenExportBatch } from "@/lib/reopen-export";
+import { reopenExportBatch, undoReopen } from "@/lib/reopen-export";
 import { getStores } from "@/lib/storage";
 
 /** `goTo`:處理完要去的頁面。由畫面自己換頁 —— server action 的轉址會丟掉 `#` 後面的位置 */
@@ -215,6 +215,23 @@ export async function reopenReceiptBatch(
   if (rec.exportBatchId === null) return { error: "這批已經解開過了" };
 
   const result = await reopenExportBatch(getDb(), rec.exportBatchId);
+  if (!result.ok) return { error: result.error };
+  revalidatePath(`/receipts/${id}`);
+  stayOnReceipt(id, formData);
+}
+
+/** 解開後發現不用改:整批放回已匯出(ADR-0015),留在這一張 */
+export async function undoReopenReceiptBatch(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireUser();
+  const id = str(formData, "id");
+  const rec = await loadReceipt(id);
+  if (!rec) return { error: "找不到單據" };
+  if (rec.reopenedFromBatchId === null) return { error: "已經取消或重新匯出了,請重新整理" };
+
+  const result = await undoReopen(getDb(), [rec.reopenedFromBatchId]);
   if (!result.ok) return { error: result.error };
   revalidatePath(`/receipts/${id}`);
   stayOnReceipt(id, formData);

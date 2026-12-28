@@ -28,6 +28,7 @@ import { backLabel, backToReceipt } from "@/lib/return-path";
 import {
   confirmReceipt,
   deleteReceipt,
+  undoReopenReceiptBatch,
   reopenReceiptBatch,
   retryRecognition,
   setReportInclusion,
@@ -65,6 +66,8 @@ export type ReceiptView = {
   recognitionStale: boolean;
   /** 不列入報帳:不算進統計,匯出也不帶走 */
   excludedFromReport: boolean;
+  /** 解開後整批都沒改過,可以取消解開(ADR-0015) */
+  undoable: boolean;
 };
 
 
@@ -97,6 +100,11 @@ export function ReceiptDetail({
 
   const [reopenState, reopenAction, reopening] = useActionState(
     reopenReceiptBatch,
+    {} as ActionState,
+  );
+
+  const [undoState, undoAction, undoing] = useActionState(
+    undoReopenReceiptBatch,
     {} as ActionState,
   );
 
@@ -233,6 +241,18 @@ export function ReceiptDetail({
           <h2>品項明細</h2>
           <LineItemsTable items={receipt.lineItems} currency={receipt.currency} />
         </section>
+      ) : null}
+
+      {receipt.undoable ? (
+        <form action={undoAction} className="banner banner-info">
+          <input type="hidden" name="id" value={receipt.id} />
+          {backField}
+          <span>已解開,還沒有改過</span>
+          <button type="submit" className="btn btn-sm" disabled={undoing}>
+            {undoing ? "處理中…" : "不用改,取消解開"}
+          </button>
+          {undoState.error ? <span className="error-text">{undoState.error}</span> : null}
+        </form>
       ) : null}
 
       {receipt.status === "exported" ? (

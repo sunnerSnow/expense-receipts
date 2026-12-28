@@ -10,6 +10,7 @@ export {
   assessDeductibility,
   canChangeReportInclusion,
   canReopenExported,
+  canUndoReopen,
   canTransitionStatus,
   confirmBlocker,
   dayConfirmBlocker,

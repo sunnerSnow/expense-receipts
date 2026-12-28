@@ -15,13 +15,14 @@ import {
   type DayRates,
   type ReceiptLineItem,
 } from "@expense-receipts/core";
-import { rangeQuery } from "@/lib/date-range";
+import { coverRanges, rangeQuery } from "@/lib/date-range";
 import { shortDate, weekdayOf } from "@/lib/day-label";
 import { readDayDraft, writeDayDraft } from "@/lib/drafts";
 import { receiptHref } from "@/lib/return-path";
 import { PeekAllButton, ReceiptPeek, canPeek, withId } from "../../../_components/ReceiptItems";
 import { runBatch, type BatchState } from "../review/actions";
-import { reopenDay, saveDayExclusions, type DayActionState, type ReopenDayState } from "./actions";
+import type { ReopenedBatch } from "@/lib/reopen-export";
+import { reopenDay, saveDayExclusions, undoReopenDay, type DayActionState } from "./actions";
 
 export interface DayRow {
   id: string;
@@ -34,6 +35,8 @@ export interface DayRow {
   excluded: boolean;
   /** 已匯出:不能再改(鐵律 5) */
   locked: boolean;
+  /** 從哪一批解開的(ADR-0015) */
+  reopenedFrom: string | null;
   statusLabel: string;
   statusChip: string;
   category: string;
@@ -62,6 +65,7 @@ export function DayCard({
   rows,
   limitCents,
   rates,
+  reopened,
   back,
   single = false,
 }: {
@@ -71,6 +75,8 @@ export function DayCard({
   limitCents: number | null;
   /** 這一天的匯率(1 美金 = 多少) */
   rates: DayRates;
+  /** 這一天有單據、解開後還沒重新匯出的那幾批 */
+  reopened: ReopenedBatch[];
   /** 目前這一頁的網址,點進單據後才回得來 */
   back: string;
   /** 整頁只看這一天:日期已經是頁面標題,卡片裡不再寫一次 */
@@ -100,7 +106,20 @@ export function DayCard({
   );
 
   const [confirmState, confirmAction, confirming] = useActionState(runBatch, {} as BatchState);
-  const [reopenState, reopenAction, reopening] = useActionState(reopenDay, {} as ReopenDayState);
+  const [reopenState, reopenAction, reopening] = useActionState(reopenDay, {} as DayActionState);
+  const [undoState, undoAction, undoing] = useActionState(
+    async (prev: DayActionState, data: FormData) => {
+      const result = await undoReopenDay(prev, data);
+      if (!result.error) {
+        // 鎖回去的那幾張,還沒存的勾選就不算了;其他的留著
+        const relocked = rows.filter((r) => reopened.some((b) => b.id === r.reopenedFrom));
+        const ids = new Set(relocked.map((r) => r.id));
+        change(new Set([...(beforePick ?? excluded)].filter((id) => !ids.has(id))), null);
+      }
+      return result;
+    },
+    {} as DayActionState,
+  );
   /** 展開看品項的單據 */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 
@@ -136,6 +155,8 @@ export function DayCard({
   const needsSave = dirty && beforePick === null && ready.length > 0;
   const locked = rows.filter((r) => r.locked);
   const editable = locked.length < rows.length;
+  // 一天可能跨好幾批:重新匯出要涵蓋全部的期間
+  const reopenedRange = coverRanges(reopened.map((b) => b.range));
   const canPick = limitCents !== null && beforePick === null && rows.filter((r) => !r.locked).length > 1;
 
   /*
@@ -171,6 +192,12 @@ export function DayCard({
     const data = new FormData();
     for (const r of locked) data.append("id", r.id);
     startTransition(() => reopenAction(data));
+  }
+
+  function undo() {
+    const data = new FormData();
+    for (const b of reopened) data.append("batchId", b.id);
+    startTransition(() => undoAction(data));
   }
 
   /** 只是預覽,按「確認」才算數 */
@@ -269,15 +296,22 @@ export function DayCard({
           </button>
           {reopenState.error ? <span className="error-text" role="alert">{reopenState.error}</span> : null}
         </div>
-      ) : reopenState.range ? (
-        <p className="banner banner-info" role="status">
+      ) : null}
+      {reopenedRange !== null ? (
+        <div className="banner banner-info" role="status">
           <span>
-            已解開 {formatDateRange(reopenState.range)},改完{" "}
-            <Link href={`/exports?${rangeQuery(reopenState.range)}&reopened=1`} className="link-tap">
+            已解開 {formatDateRange(reopenedRange)},改完{" "}
+            <Link href={`/exports?${rangeQuery(reopenedRange)}`} className="link-tap">
               重新匯出整批
             </Link>
           </span>
-        </p>
+          {reopened.every((b) => b.undoable) ? (
+            <button type="button" className="btn btn-sm" onClick={undo} disabled={undoing || pending}>
+              {undoing ? "處理中…" : "不用改,取消解開"}
+            </button>
+          ) : null}
+          {undoState.error ? <span className="error-text" role="alert">{undoState.error}</span> : null}
+        </div>
       ) : null}
 
       <div className="row">

@@ -127,6 +127,7 @@ export async function createAiReceiptRecord(deps: IntakeDeps, input: AiReceiptIn
       .set({
         recognitionStatus: "failed",
         recognitionError: `辨識沒有開始:${(err as Error)?.message ?? "未知錯誤"}`,
+        updatedAt: new Date(),
       })
       .where(eq(receipts.id, input.id));
   }
