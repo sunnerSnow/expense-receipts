@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assessDeductibility,
   canChangeReportInclusion,
+  canReopenExported,
   canTransitionStatus,
   confirmBlocker,
   dayConfirmBlocker,
@@ -65,6 +66,15 @@ describe("assessDeductibility", () => {
         assessDeductibility({ docType: "einvoice", buyerTaxId: null, companyTaxId: null }),
       ).toBe("expense_only");
     });
+  });
+});
+
+describe("canReopenExported", () => {
+  it("只有已匯出、查得到批次的能解開", () => {
+    expect(canReopenExported({ status: "exported", exportBatchId: "b1" })).toBe(true);
+    expect(canReopenExported({ status: "exported", exportBatchId: null })).toBe(false);
+    expect(canReopenExported({ status: "confirmed", exportBatchId: null })).toBe(false);
+    expect(canReopenExported({ status: "pending_review", exportBatchId: null })).toBe(false);
   });
 });
 

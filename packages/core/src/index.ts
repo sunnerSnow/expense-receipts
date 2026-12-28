@@ -9,6 +9,7 @@ export {
 export {
   assessDeductibility,
   canChangeReportInclusion,
+  canReopenExported,
   canTransitionStatus,
   confirmBlocker,
   dayConfirmBlocker,

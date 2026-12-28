@@ -1,13 +1,18 @@
 import { monthToDateRange, parseDateRange, type DateRange } from "@expense-receipts/core";
 
 /**
- * 今天的日期(台北時間)。
+ * 某個時間點在台北是哪一天;不給就是今天。
  *
  * 伺服器跑在 UTC:直接用 `new Date()` 取年月日,台灣早上八點前會拿到昨天。
  */
-export function todayInTaipei(): string {
+export function dateInTaipei(at: Date = new Date()): string {
   // en-CA 的日期格式就是 YYYY-MM-DD
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(at);
+}
+
+/** 今天的日期(台北時間) */
+export function todayInTaipei(): string {
+  return dateInTaipei();
 }
 
 /** 這個月(台北時間)的第一天到最後一天 */

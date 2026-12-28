@@ -11,6 +11,7 @@
  *   與 money.ts 的「一律轉分再算」同一個理由
  */
 
+import { resolveAmbiguousDate } from "./day-month-order";
 import { resolvePrintedYear } from "./local-calendar";
 import {
   assessDeductibility,
@@ -29,6 +30,8 @@ export interface RawRecognition {
   invoiceDate: string;
   /** 單據上印的年份,照抄不換算(如 `69`、`115`);換算由 core 做 */
   printedYear: string;
+  /** 單據上印的日期,照抄不換算、不調順序(如 `10/12/2026`);日月順序由 core 判斷 */
+  printedDate: string;
   sellerName: string;
   sellerNameZh: string;
   sellerTaxId: string;
@@ -100,7 +103,7 @@ export function buildRecognitionPrompt(input: {
   categories: readonly { code: string; name: string }[];
   /** 本公司統編;null 表示未設定(只報海外單據或不主張進項扣抵) */
   companyTaxId: string | null;
-  /** 今天 `YYYY-MM-DD`:模型不知道現在是哪一年,不給它會把年份猜成訓練資料的年代 */
+  /** 單據上傳那天 `YYYY-MM-DD`:不給它,模型會把年份猜成訓練資料的年代 */
   today: string;
 }): string {
   const docTypes = RECEIPT_DOC_TYPES.map((t) => `- ${t}:${DOC_TYPE_HINTS[t]}`).join("\n");
@@ -121,6 +124,9 @@ ${cats}
 1. **只讀影像上真的看得到的字**。看不清、被遮住、單據上沒有的欄位,一律回空字串 ""。
    絕對不要推測、不要用常識補、不要拿店名去猜統編。
 2. **日期**:今天是 ${input.today},單據通常是最近幾個月的。
+   - printedDate:單據上印的**日期,一字不改照抄**,不要調換順序、不要換算
+     (「10/12/2026」回 10/12/2026、「2026-12-10」回 2026-12-10)。有好幾個日期時
+     抄消費或開票那一天的,不要抄時間、列印日或有效期限。沒印就回空字串。
    - printedYear:單據上印的**年份,一字不改照抄**,不要換算(「02/12/69」回 69、
      「115-03-08」與「1150308」回 115、「令和8年」回 令和8、「2026/12/02」回 2026)。
      單據上沒印年份就回空字串。
@@ -175,6 +181,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
       docType: { type: "string", enum: [...RECEIPT_DOC_TYPES], description: "單據類型" },
       invoiceNumber: { type: "string", description: "統一發票號碼,如 AB12345678;無則空字串" },
       printedYear: { type: "string", description: "單據上印的年份,照抄不換算,如 69、115、2026;沒印則空字串" },
+      printedDate: { type: "string", description: "單據上印的日期,照抄不調順序,如 10/12/2026;沒印則空字串" },
       invoiceDate: { type: "string", description: "西元 YYYY-MM-DD;判讀不出則空字串" },
       sellerName: { type: "string", description: "店名(招牌名)原文,不含公司名、分店名、地址、店號;無則空字串" },
       sellerNameZh: {
@@ -217,6 +224,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
     required: [
       "docType",
       "invoiceNumber",
+      "printedDate",
       "printedYear",
       "invoiceDate",
       "sellerName",
@@ -232,6 +240,7 @@ export function buildRecognitionJsonSchema(categoryCodes: readonly string[]): ob
     ],
     propertyOrdering: [
       "docType",
+      "printedDate",
       "printedYear",
       "invoiceDate",
       "sellerName",
@@ -258,7 +267,8 @@ function field(obj: Record<string, unknown>, key: string): string {
 /**
  * 日期正規化成西元 `YYYY-MM-DD`;無法判讀回 null。
  *
- * 月與日用模型讀的,**年份以單據上印的為準**(`printedYear`,換算規則在
+ * 印成「10/12/2026」這種日月順序看不出來的不走這裡(見 `resolveAmbiguousDate`)。
+ * 其餘的月與日用模型讀的,**年份以單據上印的為準**(`printedYear`,換算規則在
  * `resolvePrintedYear`):模型看得懂哪個是日、哪個是月,但換算年份常常出錯。
  * 沒有印年份時才用模型給的年份,同樣過一次換算(它可能直接回 2569 或 115)。
  */
@@ -425,7 +435,7 @@ export function normalizeRecognition(
   options: {
     categoryCodes: readonly string[];
     companyTaxId: string | null;
-    /** 今天 `YYYY-MM-DD`,判斷年份用 */
+    /** 單據上傳那天 `YYYY-MM-DD`(台北),判斷年份與日月順序用;重新辨識時也是上傳那天 */
     today: string;
   },
 ): RecognitionResult {
@@ -466,10 +476,22 @@ export function normalizeRecognition(
   const isTaiwanDoc = currency === "TWD" && docType !== "foreign";
 
   const invoiceDateRaw = field(obj, "invoiceDate");
+  const printedYear = field(obj, "printedYear");
+  const ambiguous = resolveAmbiguousDate({
+    printedDate: field(obj, "printedDate"),
+    printedYear,
+    currency,
+    uploadedOn: options.today,
+  });
   const invoiceDate =
-    invoiceDateRaw === ""
-      ? null
-      : normalizeDate(invoiceDateRaw, field(obj, "printedYear"), currency, options.today);
+    ambiguous !== null
+      ? ambiguous.date
+      : invoiceDateRaw === ""
+        ? null
+        : normalizeDate(invoiceDateRaw, printedYear, currency, options.today);
+  if (ambiguous?.alternative) {
+    warnings.push(`日期也可能是 ${ambiguous.alternative},請核對`);
+  }
   if (invoiceDate === null) warnings.push("日期未讀出,請補填");
   else if (isSuspiciousDate(invoiceDate, options.today)) {
     warnings.push(`日期 ${invoiceDate} 離今天很遠,請核對年份`);

@@ -110,11 +110,11 @@ db 與 core 互不依賴。
           └─ 解不到 ──▶ 建單(辨識中)──▶ 回應送出後送 Gemini 辨識
                                         └──▶ 待確認(pending_review)+ 核對提示
                                                  ──人工核對──▶ confirmed
-匯出 ──▶ 選起訖日 ──▶ 當場產 CSV 清單 + 憑證影像 zip ──▶ 單據標記 exported(終態)
+匯出 ──▶ 選起訖日 ──▶ 當場產 CSV 清單 + 憑證影像 zip ──▶ 單據標記 exported(鎖定)
           (「不列入報帳」的單據不計入統計,也不會被帶走)
 ```
 
-單據狀態機:`pending_review → confirmed → exported`,單向不可回頭。
+單據狀態機:`pending_review → confirmed → exported`;已匯出的要改,整批解開回到 confirmed 再重匯(ADR-0014)。
 
 ## Roadmap(摘要)
 

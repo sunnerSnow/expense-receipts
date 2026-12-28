@@ -29,13 +29,14 @@ intake → core / db / storage,storage → core / config,以及 config → core
 
 1. 業務邏輯只寫在 `packages/core`;apps 層只做取資料→呼叫 core→寫資料
 2. 單據狀態一律走 core 的 `canTransitionStatus()`;`pending_review → confirmed → exported`
-   單向不可回頭,禁止直接 `UPDATE receipts.status` 跳關
+   單向,唯一的例外是整批解開已匯出的(`canReopenExported()`,ADR-0014);禁止直接 `UPDATE receipts.status` 跳關
 3. AI 辨識(source='ai')的單據一律落在 `pending_review`,不得直接 confirmed;
    QR 解析(source='qr')可直接 confirmed。辨識工作狀態走 `recognition_status`
    欄位,與 `status` 狀態機分離 —— 辨識回填欄位時不得碰 `status`。
    「不列入報帳」(`excluded_from_report`)同樣是獨立旗標,不是狀態機的一關
 4. `receipts_invoice_number_unique` 部分唯一索引(發票號碼去重)不可移除
-5. 已匯出(exported)的單據不可修改、不可刪除;`export_batches` 只允許 INSERT
+5. 已匯出(exported)的單據不可修改、不可刪除,要改先整批解開(ADR-0014);
+   `export_batches` 只允許 INSERT,舊的匯出檔不刪、不覆寫
 6. 單據影像是報帳憑證:只增不刪、不可覆寫,刪除單據紀錄也要保留影像檔;
    已經建單的 id 不得再發上傳網址。影像/匯出檔的位置一律存**相對鍵值**,
    讀寫一律經 `packages/storage` 的 `FileStore` —— 不得直接

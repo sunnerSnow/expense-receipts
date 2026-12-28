@@ -39,11 +39,11 @@ export function ExportForm({
       <h2>產生匯出檔</h2>
       {count > 0 ? (
         <p className="small">
-          <strong className="tnum">{label}</strong> 共 <strong>{count}</strong> 筆,<strong>匯出後不能再修改或刪除</strong>
+          <strong className="tnum">{label}</strong> 共 <strong>{count}</strong> 筆,匯出後會鎖定,要改可再解開
         </p>
       ) : null}
       {/*
-        上限只是提醒:超過也可以匯出,但匯出是終態,所以要使用者明講「我知道」。
+        上限只是提醒:超過也可以匯出,但要使用者明講「我知道」。
         伺服器端會再檢查一次這個勾選(見 actions.ts)。
       */}
       {count > 0 && overLimitDays + uncertainDays > 0 ? (

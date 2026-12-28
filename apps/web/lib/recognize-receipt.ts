@@ -16,7 +16,7 @@ import {
   type KnownShop,
 } from "@expense-receipts/core";
 import type { FileStore } from "@expense-receipts/storage";
-import { todayInTaipei } from "./date-range";
+import { dateInTaipei } from "./date-range";
 import { getDb } from "./db";
 import { env } from "./env";
 import { createRecognizer, TransientRecognitionError, type ReceiptRecognizer } from "./recognizer";
@@ -92,7 +92,6 @@ export async function recognizeReceiptJob(deps: {
 }): Promise<JobOutcome> {
   const { db, uploads, recognizer, companyTaxId, receiptId } = deps;
 
-  const today = todayInTaipei();
   // 分類清單跟單據互不相關,一起查
   const [rows, activeCategories] = await Promise.all([
     db.select().from(receipts).where(eq(receipts.id, receiptId)).limit(1),
@@ -104,6 +103,8 @@ export async function recognizeReceiptJob(deps: {
   ]);
   const receipt = rows[0];
   if (!receipt) return { kind: "skipped", reason: "單據已不存在" };
+  // 用上傳那天而不是今天:隔了一兩個月才重新辨識,日期的判斷不能跟著變
+  const today = dateInTaipei(receipt.createdAt);
 
   // 已確認或已匯出的單據不再碰(鐵律 5:已匯出不可修改)
   if (receipt.status !== "pending_review") {

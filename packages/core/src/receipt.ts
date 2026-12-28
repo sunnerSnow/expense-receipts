@@ -75,7 +75,7 @@ export const RECEIPT_LINE_ITEMS_MAX = 60;
 export const RECEIPT_SOURCES = ["qr", "ai", "manual"] as const;
 export type ReceiptSource = (typeof RECEIPT_SOURCES)[number];
 
-/** 單據狀態:pending_review → confirmed → exported(單向,不可回頭) */
+/** 單據狀態:pending_review → confirmed → exported(單向;唯一的例外見 `canReopenExported`) */
 export const RECEIPT_STATUSES = ["pending_review", "confirmed", "exported"] as const;
 export type ReceiptStatus = (typeof RECEIPT_STATUSES)[number];
 
@@ -122,7 +122,7 @@ export function assessDeductibility(input: {
   return "deductible";
 }
 
-/** 合法的狀態轉換(除此之外一律拒絕;exported 為終態) */
+/** 往前走的狀態轉換(除此之外一律拒絕) */
 const STATUS_TRANSITIONS: Readonly<Record<ReceiptStatus, readonly ReceiptStatus[]>> = {
   pending_review: ["confirmed"],
   confirmed: ["exported"],
@@ -131,6 +131,19 @@ const STATUS_TRANSITIONS: Readonly<Record<ReceiptStatus, readonly ReceiptStatus[
 
 export function canTransitionStatus(from: ReceiptStatus, to: ReceiptStatus): boolean {
   return STATUS_TRANSITIONS[from].includes(to);
+}
+
+/**
+ * 已匯出的能不能解開、回到 confirmed 再改(ADR-0014)。
+ *
+ * 刻意不放進 `canTransitionStatus`:那裡放了 exported → confirmed,「確認入帳」就會
+ * 變成也能解開單張。解開一律以整批為單位,重匯的檔案才會是完整的一份。
+ */
+export function canReopenExported(receipt: {
+  status: ReceiptStatus;
+  exportBatchId: string | null;
+}): boolean {
+  return receipt.status === "exported" && receipt.exportBatchId !== null;
 }
 
 /**

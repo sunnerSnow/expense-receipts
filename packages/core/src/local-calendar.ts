@@ -18,7 +18,7 @@ const REIWA_OFFSET = 2018;
 const HEISEI_OFFSET = 1988;
 
 /** 泰文數字 ๐–๙ → 0–9 */
-function toAsciiDigits(s: string): string {
+export function toAsciiDigits(s: string): string {
   return s.replace(/[\u0e50-\u0e59]/g, (c) => String(c.charCodeAt(0) - 0x0e50));
 }
 

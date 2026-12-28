@@ -18,6 +18,7 @@ function raw(overrides: Partial<RawRecognition> = {}): RawRecognition {
     invoiceNumber: "AB12345678",
     invoiceDate: "2026-03-08",
     printedYear: "",
+    printedDate: "",
     sellerName: "測試文具行",
     sellerNameZh: "",
     sellerTaxId: "12345675",
@@ -118,6 +119,22 @@ describe("normalizeRecognition — 日期", () => {
     for (const d of ["2024-12-02", "2027-03-01"]) {
       expect(thai(d, "").warnings, d).toContain(`日期 ${d} 離今天很遠,請核對年份`);
     }
+  });
+
+  it("10/12/2026 依上傳日判斷是 12 月 10 日,不管模型怎麼讀", () => {
+    for (const invoiceDate of ["2026-10-12", "2026-12-10", ""]) {
+      const v = ok(raw({ invoiceDate, printedDate: "10/12/2026", printedYear: "2026" }));
+      expect(v.invoiceDate).toBe("2026-12-10");
+      expect(v.warnings).toEqual([]);
+    }
+  });
+
+  it("印成年月日的照模型讀的;兩種都說得通時請人核對", () => {
+    expect(ok(raw({ invoiceDate: "2026-10-12", printedDate: "2026-10-12" })).invoiceDate).toBe("2026-10-12");
+    expect(ok(raw({ invoiceDate: "2026-11-12", printedDate: "12/11/2026" }))).toMatchObject({
+      invoiceDate: "2026-12-11",
+      warnings: ["日期也可能是 2026-11-12,請核對"],
+    });
   });
 
   it("不存在的日期與空白視為未讀出,留 null + warning", () => {

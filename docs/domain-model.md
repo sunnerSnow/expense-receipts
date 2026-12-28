@@ -28,7 +28,7 @@ users ──< receipts >── categories
 | `context` | company / personal —— 個人模式的門,目前一律 company |
 | `doc_type` | einvoice / triplicate / duplicate / cash_register / receipt / foreign / other。**畫面上只分兩類**:國外單據(foreign)與發票(其餘全部),歸類在 core 的 `docTypeGroup`。細分由掃碼與 AI 填,用於扣抵判斷與匯出清單;使用者改類型時同一類保留原細分(`docTypeForGroup`) |
 | `source` | qr(QR 解析)/ ai(雲端 vision 辨識)/ manual(手動 key) |
-| `status` | pending_review → confirmed → exported(單向) |
+| `status` | pending_review → confirmed → exported(單向;已匯出的可整批解開,ADR-0014) |
 | `invoice_number` | 發票號碼;部分唯一索引做去重(NULL 不受限,收據可無號碼) |
 | `amount` / `tax_amount` | 含稅總額 / 稅額,numeric(12,2);**國外單據存原幣**,幣別看 currency。**國外單據不記稅額**(一律 NULL,規則在 core 的 `taxAmountApplies`;辨識回填與人工編輯都遵守) |
 | `deductibility` | deductible / expense_only / review,由 core 的 assessDeductibility 判定;`COMPANY_TAX_ID` 未設定時有買方統編的統一發票一律 review |
@@ -76,10 +76,13 @@ users ──< receipts >── categories
 ## 狀態機
 
 ```
-pending_review ──確認──▶ confirmed ──匯出──▶ exported(終態)
+pending_review ──確認──▶ confirmed ──匯出──▶ exported
+                             ▲                  │
+                             └──整批解開(ADR-0014)┘
 ```
 
-- 轉換規則的唯一出口:`packages/core` 的 `canTransitionStatus()`
+- 往前走的規則唯一出口:`packages/core` 的 `canTransitionStatus()`;解開問 `canReopenExported()`,
+  同一批全部回到 confirmed 並清掉 `export_batch_id`,批次紀錄與檔案留著
 - source='qr' 建立時直接 confirmed(QR 資料 100% 準確);例外:批次上傳掃到的停在 pending_review,等人一起審
 - source='manual' 建立時直接 confirmed(上傳者當場輸入即已核對,自用免二次確認)
 - source='ai' 一律從 pending_review 開始,必經人工確認才 confirmed
@@ -136,7 +139,7 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported(�
 - 當日報帳可以自動挑出最接近、不超過上限的組合,同一間店(只看店名)最多一張,規則在
   core 的 `pickForDailyLimit()`。整天的單據都拿來重新組合,
   包括已經勾不列入的。只是預覽,人按「確認」才生效,按取消就回到原本的勾選
-- **不擋任何動作**:不勾、照樣匯出也可以。只是匯出是終態,所以超過時要先勾
+- **不擋任何動作**:不勾、照樣匯出也可以。只是超過時要先勾
   「我知道」才匯出(伺服器端會重算並檢查,不只靠畫面)
 - 已匯出的單據照樣算進當日合計(那筆錢確實報了),但不能再改
 
@@ -166,7 +169,7 @@ pending_review ──確認──▶ confirmed ──匯出──▶ exported(�
 | 不變量 | 下沉層級 |
 |---|---|
 | 發票號碼不重複入帳 | DB 部分唯一索引 `receipts_invoice_number_unique` |
-| 狀態不跳關、不回頭 | core `canTransitionStatus()` + 單元測試 |
+| 狀態不跳關、不回頭(整批解開除外) | core `canTransitionStatus()`、`canReopenExported()` + 單元測試 |
 | exported 單據不可改 | core 檢查(Phase 3 實作時加 DB trigger 評估) |
 | 分類/來源/狀態值合法 | Drizzle text enum + TypeScript 型別 |
 | 影像只增不刪、不可覆寫 | 刪除 API 不碰檔案;已建單的 id 不發上傳網址、本機上傳端點回 409;`FileStore` 介面沒有刪除方法 |

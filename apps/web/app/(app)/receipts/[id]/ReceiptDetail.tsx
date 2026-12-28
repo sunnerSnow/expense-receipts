@@ -28,6 +28,7 @@ import { backLabel, backToReceipt } from "@/lib/return-path";
 import {
   confirmReceipt,
   deleteReceipt,
+  reopenReceiptBatch,
   retryRecognition,
   setReportInclusion,
   updateReceipt,
@@ -91,6 +92,11 @@ export function ReceiptDetail({
   const [retryState, retryAction, retrying] = useActionState(retryRecognition, {} as ActionState);
   const [includeState, includeAction, including] = useActionState(
     setReportInclusion,
+    {} as ActionState,
+  );
+
+  const [reopenState, reopenAction, reopening] = useActionState(
+    reopenReceiptBatch,
     {} as ActionState,
   );
 
@@ -229,12 +235,18 @@ export function ReceiptDetail({
         </section>
       ) : null}
 
-      {readOnly ? (
-        <p className="banner">
-          {recognizing
-            ? "辨識完成後才能編輯"
-            : "此單據已匯出,鎖定不可修改。"}
-        </p>
+      {receipt.status === "exported" ? (
+        <form action={reopenAction} className="banner">
+          <input type="hidden" name="id" value={receipt.id} />
+          {backField}
+          <span>已匯出。要修改會解開同一批單據,改完要重新匯出</span>
+          <button type="submit" className="btn btn-sm" disabled={reopening}>
+            {reopening ? "處理中…" : "解開修改"}
+          </button>
+          {reopenState.error ? <span className="error-text">{reopenState.error}</span> : null}
+        </form>
+      ) : recognizing ? (
+        <p className="banner">辨識完成後才能編輯</p>
       ) : (
         <form action={editAction} className="card">
           <input type="hidden" name="id" value={receipt.id} />

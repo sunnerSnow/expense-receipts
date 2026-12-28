@@ -357,7 +357,9 @@ export function DayCard({
           )}
         </button>
       ) : (
-        <p className="small muted">都已匯出</p>
+        <p className="small muted">
+          都已匯出,要改請到<Link href="/exports" className="link-tap">匯出</Link>解開
+        </p>
       )}
     </form>
   );

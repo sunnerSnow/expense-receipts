@@ -21,6 +21,7 @@ import {
 import { OverLimitChips } from "../../_components/OverLimitChips";
 import { RangeForm } from "../../_components/RangeForm";
 import { ExportForm } from "./ExportForm";
+import { ReopenBatch } from "./ReopenBatch";
 
 export const metadata: Metadata = { title: "匯出" };
 
@@ -43,7 +44,7 @@ function batchPeriodLabel(b: {
 export default async function ExportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; month?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; month?: string; reopened?: string }>;
 }) {
   // 頁面要自己檢查登入:共用外框(layout)在用戶端導覽的請求裡可以被略過
   await requireUser();
@@ -85,6 +86,8 @@ export default async function ExportsPage({
       imageZipPath: exportBatches.imageZipPath,
       createdAt: exportBatches.createdAt,
       createdByName: users.name,
+      // 解開過的批次底下就沒有單據了(ADR-0014):檔案還在,但不是最新的
+      isCurrent: sql<boolean>`exists (select 1 from ${receipts} where ${receipts.exportBatchId} = ${exportBatches.id})`,
     })
     .from(exportBatches)
     .leftJoin(users, eq(exportBatches.createdBy, users.id))
@@ -136,15 +139,31 @@ export default async function ExportsPage({
   const [pending, unconfirmed, { over: overLimit, uncertain }] = await Promise.all([
     pendingQuery,
     unconfirmedQuery,
-    // 超過當日上限的日子:匯出前再提醒一次(已匯出就不能再改了)
+    // 超過當日上限的日子:匯出前再提醒一次
     checkDailyLimit(range),
   ]);
   const summary = summarizeReceipts(pending);
+  const outside = (waiting?.count ?? 0) - summary.count;
 
   return (
     <>
       <h1>匯出</h1>
       <p className="muted small">待確認與不列入的不會匯出</p>
+
+      {sp.reopened && summary.count > 0 ? (
+        <p className="banner banner-info">已解開,改完或補上單據後再產生一次匯出檔</p>
+      ) : null}
+      {/* 解開後改了日期,可能就落在原本的期間外,重匯會少那一張 */}
+      {sp.reopened && outside > 0 && waitingRange ? (
+        <p className="banner banner-warn">
+          <span>
+            還有 <strong>{outside}</strong> 筆未匯出的不在這段期間,{" "}
+            <Link href={`/exports?${rangeQuery(waitingRange)}`} className="link-tap">
+              改選全部
+            </Link>
+          </span>
+        </p>
+      ) : null}
 
       {waitingRange === null ? (
         <p className="banner">
@@ -262,10 +281,11 @@ export default async function ExportsPage({
               </span>
               <span className="item-meta">
                 <span className="chip">{b.receiptCount} 筆</span>
+                {b.isCurrent ? null : <span className="chip chip-locked">舊版</span>}
                 <span className="tnum">{b.createdAt.toISOString().slice(0, 16).replace("T", " ")}</span>
                 <span>{b.createdByName ?? "—"}</span>
               </span>
-              {b.filePath || b.imageZipPath ? (
+              {b.filePath || b.imageZipPath || b.isCurrent ? (
                 <span className="item-actions">
                   {b.filePath ? (
                     <a href={`/exports/${b.id}/download?file=csv`} className="btn btn-sm">
@@ -277,6 +297,7 @@ export default async function ExportsPage({
                       下載 zip(含照片)
                     </a>
                   ) : null}
+                  {b.isCurrent ? <ReopenBatch batchId={b.id} /> : null}
                 </span>
               ) : null}
             </div>

@@ -23,6 +23,7 @@ import { env } from "@/lib/env";
 import { requireUser } from "@/lib/auth";
 import { createAiReceiptRecord, receiptExists, startRecognition } from "@/lib/receipt-intake";
 import { backToDay, backToReceipt, isReviewPath, readBack, receiptHref } from "@/lib/return-path";
+import { reopenExportBatch } from "@/lib/reopen-export";
 import { getStores } from "@/lib/storage";
 
 /** `goTo`:處理完要去的頁面。由畫面自己換頁 —— server action 的轉址會丟掉 `#` 後面的位置 */
@@ -202,7 +203,24 @@ async function loadReceipt(id: string) {
   return rows[0] ?? null;
 }
 
-/** 編輯單據欄位;已匯出的不可修改(鐵律 5) */
+/** 已匯出的單據要改:把同一批整批解開(ADR-0014),留在這一張 */
+export async function reopenReceiptBatch(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireUser();
+  const id = str(formData, "id");
+  const rec = await loadReceipt(id);
+  if (!rec) return { error: "找不到單據" };
+  if (rec.exportBatchId === null) return { error: "這批已經解開過了" };
+
+  const result = await reopenExportBatch(getDb(), rec.exportBatchId);
+  if (!result.ok) return { error: result.error };
+  revalidatePath(`/receipts/${id}`);
+  stayOnReceipt(id, formData);
+}
+
+/** 編輯單據欄位;已匯出的要先解開才能改(鐵律 5) */
 export async function updateReceipt(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const id = str(formData, "id");
@@ -240,7 +258,7 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
   const sellerName = nullable(formData, "sellerName");
   const deductibility = assessDeductibility({ docType, buyerTaxId, companyTaxId: env.COMPANY_TAX_ID });
 
-  await getDb()
+  const updated = await getDb()
     .update(receipts)
     .set({
       docType,
@@ -261,7 +279,10 @@ export async function updateReceipt(_prev: ActionState, formData: FormData): Pro
       recognitionError: null,
       updatedAt: new Date(),
     })
-    .where(eq(receipts.id, id));
+    // 條件再帶一次:檢查完到這裡之間,匯出可能剛好把它帶走
+    .where(and(eq(receipts.id, id), ne(receipts.status, "exported")))
+    .returning({ id: receipts.id });
+  if (updated.length === 0) return { error: "已匯出的單據不可修改" };
 
   revalidatePath(`/receipts/${id}`);
   stayOnReceipt(id, formData);
@@ -279,7 +300,7 @@ export async function confirmReceipt(_prev: ActionState, formData: FormData): Pr
   await getDb()
     .update(receipts)
     .set({ status: "confirmed", updatedAt: new Date() })
-    .where(eq(receipts.id, id));
+    .where(and(eq(receipts.id, id), eq(receipts.status, "pending_review")));
 
   revalidatePath(`/receipts/${id}`);
   revalidatePath("/receipts");
@@ -300,7 +321,11 @@ export async function deleteReceipt(_prev: ActionState, formData: FormData): Pro
   if (!rec) return { error: "找不到單據" };
   if (rec.status === "exported") return { error: "已匯出的單據不可刪除" };
 
-  await getDb().delete(receipts).where(eq(receipts.id, id));
+  const deleted = await getDb()
+    .delete(receipts)
+    .where(and(eq(receipts.id, id), ne(receipts.status, "exported")))
+    .returning({ id: receipts.id });
+  if (deleted.length === 0) return { error: "已匯出的單據不可刪除" };
   revalidatePath("/receipts");
   redirect(readBack(formData.get("back")) ?? "/receipts", RedirectType.replace);
 }
